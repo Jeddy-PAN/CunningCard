@@ -1,0 +1,90 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserStatus {
+  ACTIVE
+  DISABLED
+}
+
+enum MatchEndReason {
+  NORMAL
+  DISCONNECT_LOSS
+  QUIT
+}
+
+enum MatchPlayerType {
+  REGISTERED
+  GUEST
+}
+
+enum MatchPlayerResult {
+  WIN
+  LOSS
+}
+
+model User {
+  id           String         @id @default(cuid())
+  accountName  String         @unique
+  passwordHash String
+  nickname     String         @unique
+  securityQuestionId String
+  securityAnswerHash String
+  status       UserStatus     @default(ACTIVE)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  lastLoginAt  DateTime?
+
+  gameStats  UserGameStats?
+  matchesAsA MatchRecord[] @relation("MatchPlayerAUser")
+  matchesAsB MatchRecord[] @relation("MatchPlayerBUser")
+}
+
+model UserGameStats {
+  id                   String   @id @default(cuid())
+  userId               String   @unique
+  totalMatches         Int      @default(0)
+  wins                 Int      @default(0)
+  losses               Int      @default(0)
+  lastCompletedMatchAt DateTime?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model MatchRecord {
+  id                String            @id @default(cuid())
+  startedAt         DateTime
+  endedAt           DateTime
+  endReason         MatchEndReason
+
+  playerAType       MatchPlayerType
+  playerAUserId     String?
+  playerAGuestTag   String?
+  playerANickname   String
+  playerAResult     MatchPlayerResult
+  playerAFinalChips Int
+
+  playerBType       MatchPlayerType
+  playerBUserId     String?
+  playerBGuestTag   String?
+  playerBNickname   String
+  playerBResult     MatchPlayerResult
+  playerBFinalChips Int
+
+  createdAt         DateTime          @default(now())
+
+  playerAUser User? @relation("MatchPlayerAUser", fields: [playerAUserId], references: [id], onDelete: SetNull)
+  playerBUser User? @relation("MatchPlayerBUser", fields: [playerBUserId], references: [id], onDelete: SetNull)
+
+  @@index([startedAt])
+  @@index([endedAt])
+  @@index([playerAUserId])
+  @@index([playerBUserId])
+}

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
+  <defs>
+    <linearGradient id="suitFill" x1="256" y1="180" x2="768" y2="860" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#F8E8B8"/>
+      <stop offset="0.5" stop-color="#E4C875"/>
+      <stop offset="1" stop-color="#B7842B"/>
+    </linearGradient>
+  </defs>
+  <text
+    x="50%"
+    y="54%"
+    text-anchor="middle"
+    dominant-baseline="middle"
+    font-family="'Segoe UI Symbol', 'Noto Sans Symbols 2', 'DejaVu Sans', serif"
+    font-size="760"
+    font-weight="700"
+    fill="#35220D"
+    opacity="0.34"
+    transform="translate(22 28)"
+  >&#9827;</text>
+  <text
+    x="50%"
+    y="54%"
+    text-anchor="middle"
+    dominant-baseline="middle"
+    font-family="'Segoe UI Symbol', 'Noto Sans Symbols 2', 'DejaVu Sans', serif"
+    font-size="760"
+    font-weight="700"
+    fill="url(#suitFill)"
+    stroke="#7B5217"
+    stroke-width="22"
+    paint-order="stroke fill"
+  >&#9827;</text>
+  <text
+    x="50%"
+    y="54%"
+    text-anchor="middle"
+    dominant-baseline="middle"
+    font-family="'Segoe UI Symbol', 'Noto Sans Symbols 2', 'DejaVu Sans', serif"
+    font-size="760"
+    font-weight="700"
+    fill="#FFF3CC"
+    opacity="0.4"
+    transform="translate(-8 -10)"
+  >&#9827;</text>
+</svg>

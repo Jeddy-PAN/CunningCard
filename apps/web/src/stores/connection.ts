@@ -1,0 +1,626 @@
+import type {
+  ClientEventMap,
+  PlayerSeat,
+  RoomState,
+  ServerEventMap,
+} from "@cunning-card/shared";
+import { PlayerActionType, RoomStatus } from "@cunning-card/shared";
+import { Client, Room } from "colyseus.js";
+import { defineStore } from "pinia";
+import { computed, ref } from "vue";
+
+import {
+  generateRoomCode,
+  getRealtimeServerUrl,
+  normalizeRoomCode,
+  normalizeRoomState,
+  toRealtimeErrorMessage,
+} from "../services/realtime";
+import { useGameStore } from "./game";
+import { useRoomStore } from "./room";
+
+type RoomJoinIdentity = {
+  authId: string;
+  displayName: string;
+  identityType: string;
+};
+
+type ActionResult<T = undefined> =
+  | { ok: true; data: T }
+  | { ok: false; message: string };
+
+type PersistedRealtimeSession = {
+  reconnectionToken: string;
+  roomCode: string;
+  roomId: string;
+};
+
+const REALTIME_SESSION_STORAGE_KEY = "cunning-card:realtime-session";
+
+function readPersistedRealtimeSession(): PersistedRealtimeSession | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+
+  const rawValue = window.sessionStorage.getItem(REALTIME_SESSION_STORAGE_KEY);
+  if (!rawValue) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(rawValue) as Partial<PersistedRealtimeSession>;
+    return {
+      reconnectionToken: parsed.reconnectionToken ?? "",
+      roomCode: parsed.roomCode ?? "",
+      roomId: parsed.roomId ?? "",
+    };
+  } catch {
+    window.sessionStorage.removeItem(REALTIME_SESSION_STORAGE_KEY);
+    return null;
+  }
+}
+
+export const useConnectionStore = defineStore("connection", () => {
+  const persistedSession = readPersistedRealtimeSession();
+  const client = ref<Client | null>(null);
+  const activeRoom = ref<Room | null>(null);
+  const isConnected = ref(false);
+  const isConnecting = ref(false);
+  const isReconnecting = ref(false);
+  const reconnectSecondsLeft = ref(0);
+  const isOpponentDisconnected = ref(false);
+  const lastErrorMessage = ref("");
+  const reconnectionToken = ref(persistedSession?.reconnectionToken ?? "");
+  const persistedRoomCode = ref(persistedSession?.roomCode ?? "");
+  const persistedRoomId = ref(persistedSession?.roomId ?? "");
+  const intentionalLeaveRoomIds = new Set<string>();
+  let roomStartingCountdownInterval: ReturnType<typeof setInterval> | null = null;
+
+  const currentRoomId = computed(
+    () => (activeRoom.value as unknown as { roomId?: string } | null)?.roomId ?? "",
+  );
+
+  function ensureClient() {
+    if (!client.value) {
+      client.value = new Client(getRealtimeServerUrl());
+    }
+
+    return client.value;
+  }
+
+  function clearRoomStartingCountdown() {
+    if (roomStartingCountdownInterval) {
+      clearInterval(roomStartingCountdownInterval);
+      roomStartingCountdownInterval = null;
+    }
+  }
+
+  function startRoomStartingCountdown(initialCountdown: number) {
+    const roomStore = useRoomStore();
+
+    clearRoomStartingCountdown();
+    roomStore.setStartingCountdown(initialCountdown);
+
+    let remainingSeconds = initialCountdown;
+    roomStartingCountdownInterval = setInterval(() => {
+      remainingSeconds -= 1;
+
+      if (remainingSeconds <= 0) {
+        roomStore.setStartingCountdown(0);
+        clearRoomStartingCountdown();
+        return;
+      }
+
+      roomStore.setStartingCountdown(remainingSeconds);
+    }, 1000);
+  }
+
+  function persistRealtimeSession() {
+    if (typeof window === "undefined") {
+      return;
+    }
+
+    if (!reconnectionToken.value && !persistedRoomCode.value && !persistedRoomId.value) {
+      window.sessionStorage.removeItem(REALTIME_SESSION_STORAGE_KEY);
+      return;
+    }
+
+    window.sessionStorage.setItem(
+      REALTIME_SESSION_STORAGE_KEY,
+      JSON.stringify({
+        reconnectionToken: reconnectionToken.value,
+        roomCode: persistedRoomCode.value,
+        roomId: persistedRoomId.value,
+      } satisfies PersistedRealtimeSession),
+    );
+  }
+
+  function setPersistedRealtimeSession(nextSession: Partial<PersistedRealtimeSession>) {
+    if (typeof nextSession.reconnectionToken === "string") {
+      reconnectionToken.value = nextSession.reconnectionToken;
+    }
+
+    if (typeof nextSession.roomCode === "string") {
+      persistedRoomCode.value = nextSession.roomCode;
+    }
+
+    if (typeof nextSession.roomId === "string") {
+      persistedRoomId.value = nextSession.roomId;
+    }
+
+    persistRealtimeSession();
+  }
+
+  function clearPersistedRealtimeSession() {
+    reconnectionToken.value = "";
+    persistedRoomCode.value = "";
+    persistedRoomId.value = "";
+    persistRealtimeSession();
+  }
+
+  function waitForRoomJoined(nextRoom: Room) {
+    return new Promise<ServerEventMap["server:room.joined"]>((resolve) => {
+      let isResolved = false;
+
+      nextRoom.onMessage("server:room.joined", (message: ServerEventMap["server:room.joined"]) => {
+        if (isResolved) {
+          return;
+        }
+
+        isResolved = true;
+        resolve(message);
+      });
+    });
+  }
+
+  async function attemptReconnect(token: string) {
+    const roomStore = useRoomStore();
+    const gameStore = useGameStore();
+
+    if (!token || isReconnecting.value) {
+      return false;
+    }
+
+    activeRoom.value = null;
+    isConnected.value = false;
+    isReconnecting.value = true;
+    lastErrorMessage.value = "连接已断开，正在尝试重连。";
+    roomStore.setError(lastErrorMessage.value);
+    gameStore.pushLog(lastErrorMessage.value);
+
+    try {
+      const nextRoom = await ensureClient().reconnect(token);
+      bindRoom(nextRoom, true);
+      gameStore.pushLog("已重新连接到当前房间。");
+      return true;
+    } catch {
+      activeRoom.value = null;
+      isConnected.value = false;
+      isReconnecting.value = false;
+      clearPersistedRealtimeSession();
+      const errorMessage = "重连失败，请返回首页后重新进入房间。";
+      lastErrorMessage.value = errorMessage;
+      roomStore.setError(errorMessage);
+      gameStore.pushLog(errorMessage);
+      return false;
+    }
+  }
+
+  async function restorePersistedConnection() {
+    if (activeRoom.value || isConnected.value || isConnecting.value || isReconnecting.value) {
+      return false;
+    }
+
+    const storedSession = readPersistedRealtimeSession();
+    if (!storedSession?.reconnectionToken) {
+      return false;
+    }
+
+    setPersistedRealtimeSession(storedSession);
+    return attemptReconnect(storedSession.reconnectionToken);
+  }
+
+  function bindRoom(nextRoom: Room, fromReconnect = false) {
+    const roomStore = useRoomStore();
+    const gameStore = useGameStore();
+
+    activeRoom.value = nextRoom;
+    setPersistedRealtimeSession({
+      reconnectionToken: nextRoom.reconnectionToken || reconnectionToken.value,
+      roomId: nextRoom.roomId || persistedRoomId.value,
+    });
+    isConnected.value = true;
+    isReconnecting.value = false;
+    lastErrorMessage.value = "";
+    roomStore.clearError();
+    roomStore.setStartingCountdown(null);
+    clearRoomStartingCountdown();
+    if (fromReconnect) {
+      reconnectSecondsLeft.value = 0;
+    }
+
+    nextRoom.onMessage("server:room.joined", (message: ServerEventMap["server:room.joined"]) => {
+      roomStore.setLocalSeat(message.seat as PlayerSeat);
+      roomStore.clearError();
+      setPersistedRealtimeSession({
+        roomCode: message.roomCode,
+        roomId: nextRoom.roomId || persistedRoomId.value,
+      });
+    });
+
+    nextRoom.onMessage("server:room.snapshot", (message: ServerEventMap["server:room.snapshot"]) => {
+      const previousResolutionSummary = gameStore.gameState?.lastResolution?.summary ?? "";
+      const nextRoomState = normalizeRoomState(message.room);
+      const localPlayer =
+        nextRoomState.players.find((player) => player.sessionId === nextRoom.sessionId) ?? null;
+
+      roomStore.setRoomState(nextRoomState);
+      roomStore.setLocalSeat(localPlayer?.seat ?? null);
+      gameStore.setGameState(nextRoomState.game);
+      setPersistedRealtimeSession({
+        roomCode: nextRoomState.roomCode,
+        roomId: nextRoomState.roomId || nextRoom.roomId || persistedRoomId.value,
+      });
+      isOpponentDisconnected.value = nextRoomState.players.some(
+        (player) => player.seat !== localPlayer?.seat && !player.isConnected,
+      );
+      if (!isOpponentDisconnected.value) {
+        reconnectSecondsLeft.value = 0;
+      }
+
+      const nextResolutionSummary = nextRoomState.game?.lastResolution?.summary ?? "";
+      if (nextResolutionSummary && nextResolutionSummary !== previousResolutionSummary) {
+        gameStore.pushLog(nextResolutionSummary);
+      }
+
+      if (
+        !(
+          nextRoomState.roomStatus === RoomStatus.Readying &&
+          nextRoomState.players.length === 2 &&
+          nextRoomState.players.every((player) => player.isReady)
+        )
+      ) {
+        clearRoomStartingCountdown();
+        roomStore.setStartingCountdown(null);
+      }
+    });
+
+    nextRoom.onMessage("server:game.private_state", (message) => {
+      gameStore.setPrivateState(message.privateState);
+    });
+
+    nextRoom.onMessage("server:game.round_started", () => {
+      gameStore.pushLog("新回合已开始。");
+    });
+
+    nextRoom.onMessage("server:game.player_declared", (message) => {
+      const declareTypeLabel =
+        message.declareType === "DOUBLE_HIGH"
+          ? "双高"
+          : message.declareType === "MIXED"
+            ? "混合"
+            : message.declareType === "DOUBLE_LOW"
+              ? "双低"
+              : message.declareType;
+      gameStore.pushLog(`${message.seat} 号位已宣称 ${declareTypeLabel}。`);
+    });
+
+    nextRoom.onMessage("server:game.betting_started", () => {
+      gameStore.pushLog("下注阶段已开始。");
+    });
+
+    nextRoom.onMessage("server:game.action_applied", (message) => {
+      const seatLabel = `${message.playerId} 号位`;
+
+      switch (message.action) {
+        case PlayerActionType.Check:
+          gameStore.pushLog(`${seatLabel}选择过牌。`);
+          break;
+        case PlayerActionType.Call:
+          gameStore.pushLog(`${seatLabel}选择跟注 ${message.amount ?? 0}。`);
+          break;
+        case PlayerActionType.Raise:
+          gameStore.pushLog(`${seatLabel}选择加注 ${message.amount ?? 0}。`);
+          break;
+        case PlayerActionType.Fold:
+          gameStore.pushLog(`${seatLabel}选择弃牌。`);
+          break;
+        default:
+          break;
+      }
+    });
+
+    nextRoom.onMessage("server:game.challenge_started", () => {
+      gameStore.pushLog("质疑已发起，正在进行判定。");
+    });
+
+    nextRoom.onMessage("server:game.challenge_result", (message) => {
+      gameStore.pushLog(
+        message.result === "SUCCESS"
+          ? `${message.challengerId} 号位质疑成功。`
+          : `${message.challengerId} 号位质疑失败。`,
+      );
+    });
+
+    nextRoom.onMessage("server:game.reveal_started", () => {
+      gameStore.pushLog("双方进入比牌揭示。");
+    });
+
+    nextRoom.onMessage("server:game.round_settled", () => {
+      gameStore.pushLog("本回合已完成结算。");
+    });
+
+    nextRoom.onMessage("server:game.match_finished", () => {
+      gameStore.pushLog("整局比赛已结束。");
+    });
+
+    nextRoom.onMessage("server:game.rematch_waiting", () => {
+      gameStore.pushLog("已发起再来一局，正在等待另一方确认。");
+    });
+
+    nextRoom.onMessage("server:game.rematch_confirmed", () => {
+      gameStore.pushLog("双方已确认，再来一局开始。");
+    });
+
+    nextRoom.onMessage("server:connection.opponent_disconnected", () => {
+      isOpponentDisconnected.value = true;
+      gameStore.pushLog("对手已断线，正在等待其重连。");
+    });
+
+    nextRoom.onMessage("server:connection.opponent_reconnected", () => {
+      isOpponentDisconnected.value = false;
+      reconnectSecondsLeft.value = 0;
+      roomStore.clearError();
+      gameStore.pushLog("对手已重新连接。");
+    });
+
+    nextRoom.onMessage(
+      "server:connection.reconnect_countdown",
+      (message: ServerEventMap["server:connection.reconnect_countdown"]) => {
+        reconnectSecondsLeft.value = message.secondsLeft;
+      },
+    );
+
+    nextRoom.onMessage("server:connection.reconnect_failed", () => {
+      isOpponentDisconnected.value = false;
+      reconnectSecondsLeft.value = 0;
+      gameStore.pushLog("对手重连超时，系统已判定本局结束。");
+    });
+
+    nextRoom.onMessage("server:room.starting", (message: ServerEventMap["server:room.starting"]) => {
+      startRoomStartingCountdown(message.countdown);
+      roomStore.clearError();
+    });
+
+    nextRoom.onMessage("server:error", (message: ServerEventMap["server:error"]) => {
+      lastErrorMessage.value = message.message;
+      roomStore.setError(message.message);
+    });
+
+    nextRoom.onLeave(() => {
+      const token = nextRoom.reconnectionToken || reconnectionToken.value;
+      const isCurrentRoom = activeRoom.value === nextRoom;
+      const wasIntentional = intentionalLeaveRoomIds.has(nextRoom.roomId);
+      intentionalLeaveRoomIds.delete(nextRoom.roomId);
+
+      if (!isCurrentRoom && !wasIntentional) {
+        return;
+      }
+
+      if (isCurrentRoom && !wasIntentional && token) {
+        void attemptReconnect(token);
+        return;
+      }
+
+      const currentCode = roomStore.roomCode;
+      clearRoomStartingCountdown();
+      resetConnectionState();
+      roomStore.reset();
+      gameStore.reset();
+      if (currentCode) {
+        roomStore.setError("房间连接已关闭。");
+      }
+    });
+
+    nextRoom.onError((_code, message) => {
+      const errorMessage = message || "实时连接失败。";
+      lastErrorMessage.value = errorMessage;
+      roomStore.setError(errorMessage);
+    });
+
+    nextRoom.send("client:room.sync", {});
+  }
+
+  function seedRoomState(roomCode: string) {
+    if (roomCode) {
+      setPersistedRealtimeSession({ roomCode });
+    }
+
+    useRoomStore().setRoomState({
+      roomId: currentRoomId.value,
+      roomCode,
+      roomStatus: RoomStatus.Waiting,
+      players: [],
+      game: null,
+      rematch: null,
+    } satisfies RoomState);
+  }
+
+  async function createRoom(identity: RoomJoinIdentity): Promise<ActionResult<{ roomCode: string }>> {
+    const roomStore = useRoomStore();
+    const gameStore = useGameStore();
+    isConnecting.value = true;
+    roomStore.clearError();
+
+    try {
+      if (activeRoom.value) {
+        intentionalLeaveRoomIds.add(activeRoom.value.roomId);
+        void activeRoom.value.leave();
+        resetConnectionState();
+        roomStore.reset();
+        gameStore.reset();
+      }
+
+      const roomCode = generateRoomCode();
+      const nextRoom = await ensureClient().create("match", {
+        ...identity,
+        roomCode,
+      });
+      bindRoom(nextRoom);
+      seedRoomState(roomCode);
+
+      return {
+        ok: true,
+        data: {
+          roomCode,
+        },
+      };
+    } catch (error) {
+      const errorMessage = toRealtimeErrorMessage(error);
+      lastErrorMessage.value = errorMessage;
+      roomStore.setError(errorMessage);
+      return {
+        ok: false,
+        message: errorMessage,
+      };
+    } finally {
+      isConnecting.value = false;
+    }
+  }
+
+  async function joinRoom(
+    roomCode: string,
+    identity: RoomJoinIdentity,
+  ): Promise<ActionResult<{ roomCode: string }>> {
+    const roomStore = useRoomStore();
+    const gameStore = useGameStore();
+    isConnecting.value = true;
+    roomStore.clearError();
+
+    try {
+      if (activeRoom.value) {
+        intentionalLeaveRoomIds.add(activeRoom.value.roomId);
+        void activeRoom.value.leave();
+        resetConnectionState();
+        roomStore.reset();
+        gameStore.reset();
+      }
+
+      const normalizedRoomCode = normalizeRoomCode(roomCode);
+      const nextRoom = await ensureClient().join("match", {
+        ...identity,
+        roomCode: normalizedRoomCode,
+      });
+
+      bindRoom(nextRoom);
+      seedRoomState(normalizedRoomCode);
+
+      return {
+        ok: true,
+        data: {
+          roomCode: normalizedRoomCode,
+        },
+      };
+    } catch (error) {
+      const errorMessage = toRealtimeErrorMessage(error);
+      lastErrorMessage.value = errorMessage;
+      roomStore.setError(errorMessage);
+      return {
+        ok: false,
+        message: errorMessage,
+      };
+    } finally {
+      isConnecting.value = false;
+    }
+  }
+
+  async function matchmakeRoom(
+    identity: RoomJoinIdentity,
+  ): Promise<ActionResult<{ roomCode: string }>> {
+    const roomStore = useRoomStore();
+    const gameStore = useGameStore();
+    isConnecting.value = true;
+    roomStore.clearError();
+
+    try {
+      if (activeRoom.value) {
+        intentionalLeaveRoomIds.add(activeRoom.value.roomId);
+        void activeRoom.value.leave();
+        resetConnectionState();
+        roomStore.reset();
+        gameStore.reset();
+      }
+
+      const nextRoom = await ensureClient().joinOrCreate("matchmaking", identity);
+      const joinedPromise = waitForRoomJoined(nextRoom);
+
+      bindRoom(nextRoom);
+      seedRoomState("");
+
+      const joined = await joinedPromise;
+
+      return {
+        ok: true,
+        data: {
+          roomCode: joined.roomCode,
+        },
+      };
+    } catch (error) {
+      const errorMessage = toRealtimeErrorMessage(error);
+      lastErrorMessage.value = errorMessage;
+      roomStore.setError(errorMessage);
+      return {
+        ok: false,
+        message: errorMessage,
+      };
+    } finally {
+      isConnecting.value = false;
+    }
+  }
+
+  function sendRoomMessage<T extends keyof ClientEventMap>(type: T, payload: ClientEventMap[T]) {
+    if (!activeRoom.value) {
+      return;
+    }
+
+    activeRoom.value.send(type, payload);
+  }
+
+  function leaveRoom() {
+    if (activeRoom.value) {
+      intentionalLeaveRoomIds.add(activeRoom.value.roomId);
+    }
+    void activeRoom.value?.leave();
+    resetConnectionState();
+    useRoomStore().reset();
+    useGameStore().reset();
+  }
+
+  function resetConnectionState() {
+    clearRoomStartingCountdown();
+    activeRoom.value = null;
+    isConnected.value = false;
+    isOpponentDisconnected.value = false;
+    isReconnecting.value = false;
+    reconnectSecondsLeft.value = 0;
+    clearPersistedRealtimeSession();
+  }
+
+  return {
+    activeRoom,
+    createRoom,
+    currentRoomId,
+    isConnected,
+    isConnecting,
+    isOpponentDisconnected,
+    isReconnecting,
+    joinRoom,
+    matchmakeRoom,
+    lastErrorMessage,
+    leaveRoom,
+    persistedRoomCode,
+    reconnectSecondsLeft,
+    restorePersistedConnection,
+    sendRoomMessage,
+  };
+});

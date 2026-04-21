@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
+  <defs>
+    <linearGradient id="rankFill" x1="240" y1="180" x2="768" y2="860" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#F7E6B2"/>
+      <stop offset="0.48" stop-color="#E4C875"/>
+      <stop offset="1" stop-color="#B8832A"/>
+    </linearGradient>
+  </defs>
+  <text
+    x="50%"
+    y="55%"
+    text-anchor="middle"
+    dominant-baseline="middle"
+    font-family="Georgia, 'Times New Roman', serif"
+    font-size="820"
+    font-weight="700"
+    letter-spacing="-16"
+    textLength="395"
+    lengthAdjust="spacingAndGlyphs"
+    fill="#3A250C"
+    opacity="0.34"
+    transform="translate(22 28)"
+  >2</text>
+  <text
+    x="50%"
+    y="55%"
+    text-anchor="middle"
+    dominant-baseline="middle"
+    font-family="Georgia, 'Times New Roman', serif"
+    font-size="820"
+    font-weight="700"
+    letter-spacing="-16"
+    textLength="395"
+    lengthAdjust="spacingAndGlyphs"
+    fill="url(#rankFill)"
+    stroke="#8A5E1C"
+    stroke-width="22"
+    paint-order="stroke fill"
+  >2</text>
+  <text
+    x="50%"
+    y="55%"
+    text-anchor="middle"
+    dominant-baseline="middle"
+    font-family="Georgia, 'Times New Roman', serif"
+    font-size="820"
+    font-weight="700"
+    letter-spacing="-16"
+    textLength="395"
+    lengthAdjust="spacingAndGlyphs"
+    fill="#FFF3CC"
+    opacity="0.42"
+    transform="translate(-8 -10)"
+  >2</text>
+</svg>
