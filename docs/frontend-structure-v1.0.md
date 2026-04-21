@@ -63,11 +63,12 @@ V1.0 主页面建议只保留：
 它负责：
 
 1. 展示游戏名称和入口氛围
-2. 展示身份状态
+2. 提供账号入口与规则入口
 3. 提供随机匹配、创建房间、加入房间入口
-4. 打开注册弹窗
-5. 打开登录弹窗
-6. 打开规则弹窗
+4. 提供显式游客进入入口
+5. 打开注册弹窗
+6. 打开登录弹窗
+7. 打开规则弹窗
 
 ### 2. RegisterModal
 
@@ -140,23 +141,20 @@ V1.0 主页面建议只保留：
 
 首页建议包含以下区块：
 
-1. `HeroSection`
-   游戏名称、简介、氛围展示
+1. `LandingTopBar`
+   游戏标题、账号入口、规则入口
 
-2. `IdentityPanel`
-   当前身份状态、游客入口、升级账号入口
-
-3. `PrimaryActions`
+2. `PrimaryActions`
    随机匹配、创建房间、加入房间
 
-4. `JoinRoomPanel`
+3. `GuestEntry`
+   未进入身份时的游客进入入口
+
+4. `JoinRoomModal`
    房间号输入与加入操作
 
-5. `SecondaryActions`
-   注册、登录、查看规则、退出登录
-
-6. `AnnouncementPanel`
-   公告或版本说明占位
+5. `AuthAndRulesModals`
+   注册、登录、改密、规则查看
 
 ### RoomPage 区块
 
@@ -169,40 +167,37 @@ V1.0 主页面建议只保留：
    两个玩家位置及其准备状态
 
 3. `RoomActions`
-   准备、取消准备、复制房间号
+   准备、取消准备、离开房间
 
 4. `RoomStatusPanel`
-   等待提示、入房提示、开始倒计时
+   等待提示、错误提示、开始倒计时浮层
 
 ### GamePage 区块
 
 对局页建议包含以下区块：
 
-1. `GameHeader`
-   房间号、网络状态、回合数、阶段、返回入口
+1. `GameTopBar`
+   房间号、设置入口、对局入口
 
-2. `OpponentPanel`
-   对手昵称、身份、筹码、质疑次数、状态
+2. `StatusToast`
+   重连、断线、错误等顶部轻提示
 
-3. `TableCenterPanel`
-   奖池、当前行动者、倒计时、关键提示
+3. `OpponentZone`
+   对手昵称、筹码、已选牌预览、宣称标签
 
-4. `PlayerPanel`
-   自己昵称、筹码、质疑次数、宣称状态
+4. `TableCenterPanel`
+   倒计时、阶段、关键提示、双方下注、奖池
 
-5. `HandPanel`
-   当前 2 张手牌和选牌锁定提示
+5. `SelfZone`
+   自己已选牌、宣称、手牌、头像昵称和筹码
 
 6. `ActionPanel`
    宣称、选牌、下注、质疑和固定金额按钮
 
-7. `GameLogPanel`
-   长期可见日志区
+7. `GameUtilityModals`
+   设置、规则、对局记录、弃牌堆、退出比赛
 
-8. `DiscardPanel`
-   弃牌数量和查看入口
-
-9. `SettlementOverlay`
+8. `SettlementOverlay`
    回合结算或整局结算浮层
 
 ---
@@ -220,16 +215,16 @@ V1.0 主页面建议只保留：
 
 ---
 
-## 六、日志区要求
+## 六、对局辅助信息要求
 
-V1.0 中，对局日志区为常驻模块。
+V1.0 中，对局记录和弃牌堆优先以弹窗方式承载。
 
 要求如下：
 
-1. 在对局页中长期可见
-2. 手机端也保持常驻
-3. 在手机端可适当压缩高度
-4. 不可完全折叠为隐藏入口
+1. 默认不常驻占据主界面核心空间
+2. 必须能从顶部 `对局` 入口快速打开
+3. 弹窗内容允许独立滚动
+4. 不得破坏 `GamePage` 单屏无滚动目标
 
 ---
 
@@ -249,12 +244,14 @@ V1.0 中，对局日志区为常驻模块。
 
 例如：
 
-1. `IdentityPanel`
-2. `JoinRoomPanel`
+1. `LandingTopBar`
+2. `JoinRoomModal`
 3. `RoomPlayersPanel`
-4. `ActionPanel`
-5. `GameLogPanel`
-6. `SettlementOverlay`
+4. `GameTopBar`
+5. `GameTableCenter`
+6. `GameActionPanel`
+7. `GameUtilityModals`
+8. `SettlementOverlay`
 
 ### 3. 基础通用组件
 
@@ -281,8 +278,8 @@ V1.0 中，对局日志区为常驻模块。
 3. `game/actions`
    操作区
 
-4. `game/log`
-   日志区
+4. `game/utility`
+   设置、规则、对局记录、弃牌堆等辅助入口与弹窗
 
 5. `game/overlays`
    结算浮层与中断提示层

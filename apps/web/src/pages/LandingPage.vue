@@ -27,10 +27,13 @@ const connectionStore = useConnectionStore();
 const joinRoomCode = ref("");
 const roomActionMessage = ref("");
 const isJoinModalOpen = ref(false);
+const isAccountModalOpen = ref(false);
+const accountModalMessage = ref("");
 
 const isAnyModalOpen = computed(
   () =>
     isJoinModalOpen.value ||
+    isAccountModalOpen.value ||
     appStore.isLoginModalOpen ||
     appStore.isForgotPasswordModalOpen ||
     appStore.isChangePasswordModalOpen ||
@@ -66,7 +69,12 @@ const lobbyStyle = computed(() => ({
   backgroundImage: `linear-gradient(180deg, rgba(4, 12, 10, 0.14), rgba(4, 12, 10, 0.74)), url(${tableBgMain})`,
 }));
 
-function openAccountEntry() {
+const accountDisplayName = computed(() => authStore.currentUser?.nickname || "-");
+const accountNameDisplay = computed(() => authStore.currentUser?.accountName || "游客账号");
+const totalMatchesDisplay = computed(() => authStore.stats?.totalMatches ?? "-");
+const winsDisplay = computed(() => authStore.stats?.wins ?? "-");
+
+async function openAccountEntry() {
   if (!authStore.currentUser) {
     appStore.isLoginModalOpen = true;
     return;
@@ -77,7 +85,37 @@ function openAccountEntry() {
     return;
   }
 
+  accountModalMessage.value = "";
+  if (!authStore.stats) {
+    await authStore.hydrateSession();
+  }
+  isAccountModalOpen.value = true;
+}
+
+function openChangePasswordFromAccountModal() {
+  isAccountModalOpen.value = false;
   appStore.isChangePasswordModalOpen = true;
+}
+
+async function handleLogout() {
+  accountModalMessage.value = "";
+
+  const result = await authStore.logout();
+  if (!result.ok) {
+    accountModalMessage.value = result.message;
+    return;
+  }
+
+  isAccountModalOpen.value = false;
+}
+
+async function handleGuestEnter() {
+  roomActionMessage.value = "";
+
+  const result = await authStore.enterGuest();
+  if (!result.ok) {
+    roomActionMessage.value = result.message;
+  }
 }
 
 async function handleCreateRoom() {
@@ -222,6 +260,16 @@ onMounted(() => {
           >
             加入房间
           </button>
+
+          <button
+            v-if="!authStore.currentUser"
+            class="landing-page__guest-entry"
+            type="button"
+            :disabled="authStore.isBootstrapping || authStore.isSubmitting"
+            @click="handleGuestEnter"
+          >
+            {{ authStore.isSubmitting ? "进入中..." : "游客进入" }}
+          </button>
         </div>
       </section>
 
@@ -230,8 +278,8 @@ onMounted(() => {
       </p>
     </section>
 
-    <AppModal :open="isJoinModalOpen" @close="isJoinModalOpen = false">
-      <ModalPageShell title="加入房间">
+    <AppModal :open="isJoinModalOpen" :show-close-button="false" @close="isJoinModalOpen = false">
+      <ModalPageShell title="加入房间" @close="isJoinModalOpen = false">
         <div class="landing-page__join-modal">
           <AppInput
             v-model="joinRoomCode"
@@ -253,38 +301,137 @@ onMounted(() => {
       </ModalPageShell>
     </AppModal>
 
-    <AppModal :open="appStore.isRegisterModalOpen" @close="appStore.isRegisterModalOpen = false">
-      <ModalPageShell :title="registerModalTitle" :subtitle="registerModalSubtitle">
+    <AppModal
+      :open="isAccountModalOpen"
+      :show-close-button="false"
+      @close="isAccountModalOpen = false"
+    >
+      <div class="landing-page__account-modal">
+        <div class="landing-page__account-head">
+          <p class="landing-page__account-eyebrow">CunningCard</p>
+          <div class="landing-page__account-title-row">
+            <p class="landing-page__account-title">账号信息</p>
+            <button
+              class="landing-page__account-close"
+              type="button"
+              @click="isAccountModalOpen = false"
+            >
+              关闭
+            </button>
+          </div>
+          <p class="landing-page__account-subtitle">当前正式账号资料与对局统计</p>
+        </div>
+
+        <div class="landing-page__account-grid">
+          <article class="landing-page__account-stat">
+            <span>账号名</span>
+            <strong>{{ accountNameDisplay }}</strong>
+          </article>
+          <article class="landing-page__account-stat">
+            <span>昵称</span>
+            <strong>{{ accountDisplayName }}</strong>
+          </article>
+          <article class="landing-page__account-stat">
+            <span>对局数</span>
+            <strong>{{ totalMatchesDisplay }}</strong>
+          </article>
+          <article class="landing-page__account-stat">
+            <span>胜局数</span>
+            <strong>{{ winsDisplay }}</strong>
+          </article>
+        </div>
+
+        <p v-if="accountModalMessage" class="landing-page__account-feedback">
+          {{ accountModalMessage }}
+        </p>
+
+        <div class="landing-page__account-actions">
+          <button
+            class="landing-page__account-link"
+            type="button"
+            :disabled="authStore.isSubmitting"
+            @click="openChangePasswordFromAccountModal"
+          >
+            修改密码
+          </button>
+          <button
+            class="landing-page__account-link landing-page__account-link--danger"
+            type="button"
+            :disabled="authStore.isSubmitting"
+            @click="handleLogout"
+          >
+            {{ authStore.isSubmitting ? "退出中..." : "退出登录" }}
+          </button>
+        </div>
+      </div>
+    </AppModal>
+
+    <AppModal
+      :open="appStore.isRegisterModalOpen"
+      :show-close-button="false"
+      @close="appStore.isRegisterModalOpen = false"
+    >
+      <ModalPageShell
+        :title="registerModalTitle"
+        :subtitle="registerModalSubtitle"
+        @close="appStore.isRegisterModalOpen = false"
+      >
         <RegisterModalContent />
       </ModalPageShell>
     </AppModal>
 
-    <AppModal :open="appStore.isLoginModalOpen" @close="appStore.isLoginModalOpen = false">
-      <ModalPageShell title="登录" subtitle="登录你已有的正式账号。">
+    <AppModal
+      :open="appStore.isLoginModalOpen"
+      :show-close-button="false"
+      @close="appStore.isLoginModalOpen = false"
+    >
+      <ModalPageShell
+        title="登录"
+        subtitle="登录你已有的正式账号。"
+        @close="appStore.isLoginModalOpen = false"
+      >
         <LoginModalContent />
       </ModalPageShell>
     </AppModal>
 
-    <AppModal :open="appStore.isRulesModalOpen" @close="appStore.isRulesModalOpen = false">
-      <ModalPageShell title="规则说明" subtitle="V1.0 详细玩法说明。">
+    <AppModal
+      :open="appStore.isRulesModalOpen"
+      :show-close-button="false"
+      @close="appStore.isRulesModalOpen = false"
+    >
+      <ModalPageShell
+        title="规则说明"
+        subtitle="V1.0 详细玩法说明。"
+        @close="appStore.isRulesModalOpen = false"
+      >
         <RulesModalContent />
       </ModalPageShell>
     </AppModal>
 
     <AppModal
       :open="appStore.isForgotPasswordModalOpen"
+      :show-close-button="false"
       @close="appStore.isForgotPasswordModalOpen = false"
     >
-      <ModalPageShell title="忘记密码" subtitle="通过安全验证重置账号密码。">
+      <ModalPageShell
+        title="忘记密码"
+        subtitle="通过安全验证重置账号密码。"
+        @close="appStore.isForgotPasswordModalOpen = false"
+      >
         <ForgotPasswordModalContent />
       </ModalPageShell>
     </AppModal>
 
     <AppModal
       :open="appStore.isChangePasswordModalOpen"
+      :show-close-button="false"
       @close="appStore.isChangePasswordModalOpen = false"
     >
-      <ModalPageShell title="修改密码" subtitle="修改当前账号的登录密码。">
+      <ModalPageShell
+        title="修改密码"
+        subtitle="修改当前账号的登录密码。"
+        @close="appStore.isChangePasswordModalOpen = false"
+      >
         <ChangePasswordModalContent />
       </ModalPageShell>
     </AppModal>
@@ -469,6 +616,23 @@ onMounted(() => {
   background: rgba(7, 15, 13, 0.54);
 }
 
+.landing-page__guest-entry {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: rgba(242, 239, 232, 0.76);
+  font-size: clamp(0.82rem, 2vw, 0.96rem);
+  text-decoration: underline;
+  text-decoration-color: rgba(211, 178, 91, 0.46);
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.landing-page__guest-entry:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
 .landing-page__feedback,
 .landing-page__join-feedback {
   margin: 0;
@@ -482,6 +646,128 @@ onMounted(() => {
 .landing-page__join-modal {
   display: grid;
   gap: 14px;
+}
+
+.landing-page__account-modal {
+  width: min(100%, 440px);
+  display: grid;
+  gap: 16px;
+  padding: 22px 20px 18px;
+  border-radius: 20px;
+  background: rgba(10, 21, 18, 0.97);
+  border: 1px solid rgba(211, 178, 91, 0.2);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.34);
+}
+
+.landing-page__account-head {
+  display: grid;
+  gap: 6px;
+}
+
+.landing-page__account-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.landing-page__account-eyebrow,
+.landing-page__account-title,
+.landing-page__account-subtitle {
+  margin: 0;
+}
+
+.landing-page__account-eyebrow {
+  color: #d3b25b;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  font-size: 0.78rem;
+}
+
+.landing-page__account-title {
+  color: #f2efe8;
+  font-size: 1.4rem;
+  font-weight: 700;
+}
+
+.landing-page__account-close {
+  flex: 0 0 auto;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid rgba(211, 178, 91, 0.24);
+  border-radius: 999px;
+  background: rgba(10, 21, 18, 0.88);
+  color: rgba(242, 239, 232, 0.9);
+  font-size: 0.78rem;
+  line-height: 1;
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+}
+
+.landing-page__account-subtitle {
+  color: rgba(242, 239, 232, 0.68);
+  font-size: 0.8rem;
+}
+
+.landing-page__account-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.landing-page__account-stat {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 14px;
+  background: rgba(242, 239, 232, 0.04);
+  border: 1px solid rgba(211, 178, 91, 0.08);
+}
+
+.landing-page__account-stat span {
+  color: rgba(242, 239, 232, 0.66);
+  font-size: 0.72rem;
+}
+
+.landing-page__account-stat strong {
+  color: #f3d88d;
+  font-size: 1rem;
+  line-height: 1.2;
+  word-break: break-word;
+}
+
+.landing-page__account-feedback {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid rgba(209, 97, 70, 0.36);
+  border-radius: 14px;
+  color: #ffd4c7;
+  background: rgba(117, 36, 22, 0.32);
+}
+
+.landing-page__account-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 14px;
+}
+
+.landing-page__account-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #f3d88d;
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.landing-page__account-link--danger {
+  color: #f3d88d;
+}
+
+.landing-page__account-link:disabled {
+  opacity: 0.56;
+  cursor: not-allowed;
 }
 
 .landing-page--dimmed .landing-page__backdrop::before {
@@ -503,6 +789,31 @@ onMounted(() => {
 
   .landing-page__center {
     transform: translateY(-88px);
+  }
+}
+
+@media (max-width: 767px) {
+  .landing-page__account-modal {
+    padding: 18px 16px 16px;
+    border-radius: 16px;
+  }
+
+  .landing-page__account-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .landing-page__account-actions {
+    justify-content: space-between;
+  }
+
+  .landing-page__account-title-row {
+    align-items: flex-start;
+  }
+
+  .landing-page__account-close {
+    min-height: 30px;
+    padding-inline: 10px;
+    font-size: 0.72rem;
   }
 }
 </style>
