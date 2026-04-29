@@ -4,5 +4,6 @@ export const DECLARE_SELECT_TIMEOUT_SEC = 15;
 export const BETTING_ACTION_TIMEOUT_SEC = 15;
 export const REBUILD_HAND_TIMEOUT_SEC = 15;
 export const RECONNECT_TIMEOUT_SEC = 30;
+export const ROOM_RECONNECT_TIMEOUT_SEC = 8;
 export const MAX_CHALLENGE_COUNT = 2;
 export const FIXED_BET_OPTIONS = [1, 5, 10, 50] as const;

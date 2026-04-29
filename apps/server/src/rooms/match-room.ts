@@ -18,6 +18,7 @@ import {
   PlayerSeat,
   RECONNECT_TIMEOUT_SEC,
   REBUILD_HAND_TIMEOUT_SEC,
+  ROOM_RECONNECT_TIMEOUT_SEC,
   RoundPhase,
   RoomStatus,
   type DeclareAndSelectPayload,
@@ -246,11 +247,26 @@ export class MatchRoom extends Room<MatchRoomState> {
       return;
     }
 
+    const wasReady = player.isReady;
     player.isConnected = false;
+    player.isReady = false;
     this.clearStartCountdown();
     this.clearRoundTransition();
     this.clearPhaseCountdown();
-    this.startReconnectWait(player.seat);
+    const reconnectTimeoutSeconds =
+      this.gameState && this.state.roomStatus === RoomStatus.Playing
+        ? RECONNECT_TIMEOUT_SEC
+        : ROOM_RECONNECT_TIMEOUT_SEC;
+
+    this.syncRoomStatus();
+    this.startReconnectWait(player.seat, reconnectTimeoutSeconds);
+
+    if (wasReady) {
+      this.broadcast("server:room.ready_changed", {
+        seat: player.seat,
+        isReady: false,
+      } satisfies ServerEventMap["server:room.ready_changed"]);
+    }
 
     const disconnectedGamePlayer = this.getGamePlayerState(player.seat);
     if (disconnectedGamePlayer) {
@@ -264,7 +280,7 @@ export class MatchRoom extends Room<MatchRoomState> {
     this.broadcastRoomSnapshot();
 
     try {
-      await this.allowReconnection(client, RECONNECT_TIMEOUT_SEC);
+      await this.allowReconnection(client, reconnectTimeoutSeconds);
       this.restorePlayerConnection(player.seat);
       console.log(`[room:${this.roomId}] player reconnected: ${client.sessionId}`);
     } catch {
@@ -630,7 +646,7 @@ export class MatchRoom extends Room<MatchRoomState> {
       return;
     }
 
-    if (!Array.from(this.players.values()).every((player) => player.isReady)) {
+    if (!Array.from(this.players.values()).every((player) => player.isReady && player.isConnected)) {
       return;
     }
 
@@ -641,6 +657,13 @@ export class MatchRoom extends Room<MatchRoomState> {
 
     this.startCountdownTimeout = setTimeout(() => {
       this.startCountdownTimeout = null;
+
+      if (!Array.from(this.players.values()).every((player) => player.isReady && player.isConnected)) {
+        this.syncRoomStatus();
+        this.broadcastRoomSnapshot();
+        return;
+      }
+
       this.state.roomStatus = RoomStatus.Playing;
       this.initializeMatch();
       void this.lock();
@@ -687,7 +710,7 @@ export class MatchRoom extends Room<MatchRoomState> {
     this.reconnectCountdownInterval = null;
   }
 
-  private startReconnectWait(seat: PlayerSeat) {
+  private startReconnectWait(seat: PlayerSeat, timeoutSeconds: number) {
     this.clearReconnectCountdown();
     this.reconnectingSeat = seat;
 
@@ -695,7 +718,7 @@ export class MatchRoom extends Room<MatchRoomState> {
       this.gameState.countdown = 0;
     }
 
-    let remainingSeconds = RECONNECT_TIMEOUT_SEC;
+    let remainingSeconds = timeoutSeconds;
     this.broadcast("server:connection.reconnect_countdown", {
       secondsLeft: remainingSeconds,
     } satisfies ServerEventMap["server:connection.reconnect_countdown"]);
@@ -757,7 +780,9 @@ export class MatchRoom extends Room<MatchRoomState> {
       return;
     }
 
-    if (this.players.size < 2) {
+    const connectedPlayers = Array.from(this.players.values()).filter((player) => player.isConnected);
+
+    if (connectedPlayers.length < 2) {
       this.state.roomStatus = RoomStatus.Waiting;
       return;
     }
@@ -1781,6 +1806,7 @@ export class MatchRoom extends Room<MatchRoomState> {
     player.isConnected = true;
     this.clearReconnectCountdown();
     this.reconnectingSeat = null;
+    this.syncRoomStatus();
 
     const gamePlayer = this.getGamePlayerState(seat);
     if (gamePlayer) {
@@ -1899,6 +1925,7 @@ export class MatchRoom extends Room<MatchRoomState> {
 
     this.broadcast("server:room.player_left", {
       seat: player.seat,
+      displayName: player.displayName,
     } satisfies ServerEventMap["server:room.player_left"]);
     this.broadcastRoomSnapshot();
   }

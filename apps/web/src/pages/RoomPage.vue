@@ -19,7 +19,7 @@ const authStore = useAuthStore();
 const connectionStore = useConnectionStore();
 const roomStore = useRoomStore();
 
-const hasOpponent = computed(() => roomStore.players.length === 2);
+const hasConnectedOpponent = computed(() => roomStore.opponentPlayer?.isConnected ?? false);
 const isCountdownOpen = computed(
   () => roomStore.roomStatus === RoomStatus.Readying && (roomStore.startingCountdown ?? 0) > 0,
 );
@@ -28,7 +28,7 @@ const primaryActionLabel = computed(() => (roomStore.isLocalReady ? "取消准�
 const canToggleReady = computed(
   () =>
     connectionStore.isConnected &&
-    hasOpponent.value &&
+    hasConnectedOpponent.value &&
     roomStore.roomStatus !== RoomStatus.Playing,
 );
 
@@ -142,6 +142,12 @@ onMounted(() => {
       </header>
 
       <section class="room-page__players">
+        <Transition name="room-notice">
+          <div v-if="roomStore.roomNoticeMessage" class="room-page__notice">
+            {{ roomStore.roomNoticeMessage }}
+          </div>
+        </Transition>
+
         <article class="room-page__player-card">
           <div v-if="roomStore.opponentPlayer" class="room-page__avatar">
             <img :src="iconUser" alt="" />
@@ -261,6 +267,7 @@ onMounted(() => {
 }
 
 .room-page__players {
+  position: relative;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: clamp(12px, 3vw, 24px);
@@ -368,6 +375,40 @@ onMounted(() => {
   background: rgba(117, 36, 22, 0.3);
   border: 1px solid rgba(209, 97, 70, 0.34);
   text-align: center;
+}
+
+.room-page__notice {
+  position: absolute;
+  top: clamp(18px, 5vh, 44px);
+  left: 50%;
+  z-index: 5;
+  transform: translateX(-50%);
+  max-width: min(calc(100vw - 32px), 420px);
+  padding: 10px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(211, 178, 91, 0.42);
+  color: #f7eed3;
+  background:
+    linear-gradient(180deg, rgba(47, 38, 18, 0.96), rgba(12, 24, 20, 0.96)),
+    rgba(12, 24, 20, 0.92);
+  box-shadow: 0 18px 36px rgba(0, 0, 0, 0.32);
+  font-size: clamp(0.86rem, 2.8vw, 0.96rem);
+  font-weight: 700;
+  text-align: center;
+  pointer-events: none;
+}
+
+.room-notice-enter-active,
+.room-notice-leave-active {
+  transition:
+    opacity 180ms ease,
+    transform 180ms ease;
+}
+
+.room-notice-enter-from,
+.room-notice-leave-to {
+  opacity: 0;
+  transform: translate(-50%, -10px);
 }
 
 .room-page__fallback {

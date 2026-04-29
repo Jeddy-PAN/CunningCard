@@ -35,6 +35,14 @@ type PersistedRealtimeSession = {
   roomId: string;
 };
 
+function findOpponentPlayer(roomState: RoomState | null, localSeat: PlayerSeat | null) {
+  if (!roomState || !localSeat) {
+    return null;
+  }
+
+  return roomState.players.find((player) => player.seat !== localSeat) ?? null;
+}
+
 const REALTIME_SESSION_STORAGE_KEY = "cunning-card:realtime-session";
 
 function readPersistedRealtimeSession(): PersistedRealtimeSession | null {
@@ -173,6 +181,36 @@ export const useConnectionStore = defineStore("connection", () => {
     });
   }
 
+  async function leaveExistingRoomContext() {
+    const roomStore = useRoomStore();
+    const gameStore = useGameStore();
+
+    if (activeRoom.value) {
+      intentionalLeaveRoomIds.add(activeRoom.value.roomId);
+      void activeRoom.value.leave();
+      resetConnectionState();
+      roomStore.reset();
+      gameStore.reset();
+      return;
+    }
+
+    const token = reconnectionToken.value || readPersistedRealtimeSession()?.reconnectionToken;
+    if (!token) {
+      return;
+    }
+
+    try {
+      const staleRoom = await ensureClient().reconnect(token);
+      await staleRoom.leave();
+    } catch {
+      // Stale reconnection tokens are expected after timeout or server restart.
+    } finally {
+      resetConnectionState();
+      roomStore.reset();
+      gameStore.reset();
+    }
+  }
+
   async function attemptReconnect(token: string) {
     const roomStore = useRoomStore();
     const gameStore = useGameStore();
@@ -223,6 +261,7 @@ export const useConnectionStore = defineStore("connection", () => {
   function bindRoom(nextRoom: Room, fromReconnect = false) {
     const roomStore = useRoomStore();
     const gameStore = useGameStore();
+    let hasReceivedSnapshot = false;
 
     activeRoom.value = nextRoom;
     setPersistedRealtimeSession({
@@ -248,14 +287,49 @@ export const useConnectionStore = defineStore("connection", () => {
       });
     });
 
+    nextRoom.onMessage(
+      "server:room.player_joined",
+      (message: ServerEventMap["server:room.player_joined"]) => {
+        if (message.seat !== roomStore.localSeat) {
+          roomStore.setRoomNotice(`${message.displayName}进入房间`);
+        }
+      },
+    );
+
+    nextRoom.onMessage(
+      "server:room.player_left",
+      (message: ServerEventMap["server:room.player_left"]) => {
+        if (message.seat !== roomStore.localSeat) {
+          roomStore.setRoomNotice(`${message.displayName}离开房间`);
+        }
+      },
+    );
+
     nextRoom.onMessage("server:room.snapshot", (message: ServerEventMap["server:room.snapshot"]) => {
       const previousResolutionSummary = gameStore.gameState?.lastResolution?.summary ?? "";
+      const previousRoomState = roomStore.roomState;
       const nextRoomState = normalizeRoomState(message.room);
       const localPlayer =
         nextRoomState.players.find((player) => player.sessionId === nextRoom.sessionId) ?? null;
+      const nextLocalSeat = localPlayer?.seat ?? roomStore.localSeat;
+
+      if (hasReceivedSnapshot) {
+        const previousOpponent = findOpponentPlayer(previousRoomState, nextLocalSeat);
+        const nextOpponent = findOpponentPlayer(nextRoomState, nextLocalSeat);
+
+        if (!previousOpponent && nextOpponent) {
+          roomStore.setRoomNotice(`${nextOpponent.displayName}进入房间`);
+        }
+
+        if (previousOpponent && !nextOpponent) {
+          roomStore.setRoomNotice(`${previousOpponent.displayName}离开房间`);
+        }
+      }
+
+      hasReceivedSnapshot = true;
 
       roomStore.setRoomState(nextRoomState);
-      roomStore.setLocalSeat(localPlayer?.seat ?? null);
+      roomStore.setLocalSeat(nextLocalSeat ?? null);
       gameStore.setGameState(nextRoomState.game);
       setPersistedRealtimeSession({
         roomCode: nextRoomState.roomCode,
@@ -277,7 +351,7 @@ export const useConnectionStore = defineStore("connection", () => {
         !(
           nextRoomState.roomStatus === RoomStatus.Readying &&
           nextRoomState.players.length === 2 &&
-          nextRoomState.players.every((player) => player.isReady)
+          nextRoomState.players.every((player) => player.isReady && player.isConnected)
         )
       ) {
         clearRoomStartingCountdown();
@@ -364,6 +438,8 @@ export const useConnectionStore = defineStore("connection", () => {
 
     nextRoom.onMessage("server:connection.opponent_disconnected", () => {
       isOpponentDisconnected.value = true;
+      clearRoomStartingCountdown();
+      roomStore.setStartingCountdown(null);
       gameStore.pushLog("对手已断线，正在等待其重连。");
     });
 
@@ -448,18 +524,11 @@ export const useConnectionStore = defineStore("connection", () => {
 
   async function createRoom(identity: RoomJoinIdentity): Promise<ActionResult<{ roomCode: string }>> {
     const roomStore = useRoomStore();
-    const gameStore = useGameStore();
     isConnecting.value = true;
     roomStore.clearError();
 
     try {
-      if (activeRoom.value) {
-        intentionalLeaveRoomIds.add(activeRoom.value.roomId);
-        void activeRoom.value.leave();
-        resetConnectionState();
-        roomStore.reset();
-        gameStore.reset();
-      }
+      await leaveExistingRoomContext();
 
       const roomCode = generateRoomCode();
       const nextRoom = await ensureClient().create("match", {
@@ -493,18 +562,11 @@ export const useConnectionStore = defineStore("connection", () => {
     identity: RoomJoinIdentity,
   ): Promise<ActionResult<{ roomCode: string }>> {
     const roomStore = useRoomStore();
-    const gameStore = useGameStore();
     isConnecting.value = true;
     roomStore.clearError();
 
     try {
-      if (activeRoom.value) {
-        intentionalLeaveRoomIds.add(activeRoom.value.roomId);
-        void activeRoom.value.leave();
-        resetConnectionState();
-        roomStore.reset();
-        gameStore.reset();
-      }
+      await leaveExistingRoomContext();
 
       const normalizedRoomCode = normalizeRoomCode(roomCode);
       const nextRoom = await ensureClient().join("match", {
@@ -538,18 +600,11 @@ export const useConnectionStore = defineStore("connection", () => {
     identity: RoomJoinIdentity,
   ): Promise<ActionResult<{ roomCode: string }>> {
     const roomStore = useRoomStore();
-    const gameStore = useGameStore();
     isConnecting.value = true;
     roomStore.clearError();
 
     try {
-      if (activeRoom.value) {
-        intentionalLeaveRoomIds.add(activeRoom.value.roomId);
-        void activeRoom.value.leave();
-        resetConnectionState();
-        roomStore.reset();
-        gameStore.reset();
-      }
+      await leaveExistingRoomContext();
 
       const nextRoom = await ensureClient().joinOrCreate("matchmaking", identity);
       const joinedPromise = waitForRoomJoined(nextRoom);

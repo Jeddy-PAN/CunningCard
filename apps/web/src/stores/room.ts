@@ -7,6 +7,8 @@ export const useRoomStore = defineStore("room", () => {
   const localSeat = ref<PlayerSeat | null>(null);
   const startingCountdown = ref<number | null>(null);
   const errorMessage = ref("");
+  const roomNoticeMessage = ref("");
+  let roomNoticeTimer: ReturnType<typeof setTimeout> | null = null;
 
   const roomCode = computed(() => roomState.value?.roomCode ?? "");
   const roomStatus = computed<RoomStatus | null>(() => roomState.value?.roomStatus ?? null);
@@ -40,8 +42,28 @@ export const useRoomStore = defineStore("room", () => {
     errorMessage.value = "";
   }
 
+  function clearRoomNotice() {
+    if (roomNoticeTimer) {
+      clearTimeout(roomNoticeTimer);
+      roomNoticeTimer = null;
+    }
+
+    roomNoticeMessage.value = "";
+  }
+
+  function setRoomNotice(nextMessage: string, durationMs = 2600) {
+    clearRoomNotice();
+    roomNoticeMessage.value = nextMessage;
+
+    roomNoticeTimer = setTimeout(() => {
+      roomNoticeMessage.value = "";
+      roomNoticeTimer = null;
+    }, durationMs);
+  }
+
   function reset() {
     clearError();
+    clearRoomNotice();
     localSeat.value = null;
     roomState.value = null;
     startingCountdown.value = null;
@@ -49,6 +71,7 @@ export const useRoomStore = defineStore("room", () => {
 
   return {
     clearError,
+    clearRoomNotice,
     errorMessage,
     isLocalReady,
     localPlayer,
@@ -58,10 +81,12 @@ export const useRoomStore = defineStore("room", () => {
     rematch,
     reset,
     roomCode,
+    roomNoticeMessage,
     roomState,
     roomStatus,
     setError,
     setLocalSeat,
+    setRoomNotice,
     setRoomState,
     setStartingCountdown,
     startingCountdown,

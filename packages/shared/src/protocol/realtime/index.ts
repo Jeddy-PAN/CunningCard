@@ -27,7 +27,7 @@ export type ServerEventMap = {
   "server:room.joined": { roomCode: string; seat: PlayerSeat };
   "server:room.snapshot": { room: import("../../types/room/index.js").RoomState };
   "server:room.player_joined": { seat: PlayerSeat; displayName: string };
-  "server:room.player_left": { seat: PlayerSeat };
+  "server:room.player_left": { seat: PlayerSeat; displayName: string };
   "server:room.ready_changed": { seat: PlayerSeat; isReady: boolean };
   "server:room.starting": { countdown: number };
   "server:game.round_started": {};
