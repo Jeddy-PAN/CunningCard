@@ -17,6 +17,8 @@ export const useGameStore = defineStore("game", () => {
   const draftRebuildSelectedIndexes = ref<number[]>([]);
   const latestLogEntries = ref<string[]>([]);
   const roundResultNotice = ref<RoundResultNotice | null>(null);
+  const gameActionNoticeMessage = ref("");
+  let gameActionNoticeTimer: ReturnType<typeof setTimeout> | null = null;
 
   const currentPhase = computed(() => gameState.value?.phase ?? null);
   const currentTurnSeat = computed(() => gameState.value?.currentTurnSeat ?? null);
@@ -104,7 +106,27 @@ export const useGameStore = defineStore("game", () => {
     roundResultNotice.value = null;
   }
 
+  function clearGameActionNotice() {
+    if (gameActionNoticeTimer) {
+      clearTimeout(gameActionNoticeTimer);
+      gameActionNoticeTimer = null;
+    }
+
+    gameActionNoticeMessage.value = "";
+  }
+
+  function setGameActionNotice(nextMessage: string, durationMs = 2200) {
+    clearGameActionNotice();
+    gameActionNoticeMessage.value = nextMessage;
+
+    gameActionNoticeTimer = setTimeout(() => {
+      gameActionNoticeMessage.value = "";
+      gameActionNoticeTimer = null;
+    }, durationMs);
+  }
+
   function reset() {
+    clearGameActionNotice();
     gameState.value = null;
     privateState.value = null;
     draftDeclareType.value = null;
@@ -121,16 +143,19 @@ export const useGameStore = defineStore("game", () => {
     draftRebuildSelectedIndexes,
     draftSelectedCardIndex,
     gameState,
+    gameActionNoticeMessage,
     latestLogEntries,
     pot,
     privateState,
     roundResultNotice,
     pushLog,
     reset,
+    clearGameActionNotice,
     clearRoundResultNotice,
     clearDraftRebuildSelectedIndexes,
     setDraftDeclareType,
     setDraftSelectedCardIndex,
+    setGameActionNotice,
     setRoundResultNotice,
     toggleDraftRebuildSelectedIndex,
     setGameState,

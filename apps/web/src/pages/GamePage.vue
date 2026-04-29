@@ -175,6 +175,12 @@ const {
         </section>
 
         <section class="game-page__table-zone">
+          <Transition name="game-action-notice">
+            <div v-if="gameStore.gameActionNoticeMessage" class="game-page__action-notice">
+              {{ gameStore.gameActionNoticeMessage }}
+            </div>
+          </Transition>
+
           <div class="game-page__zone-anchor game-page__zone-anchor--table">
             <GameTableCenter
               :countdown="countdownDisplay"
@@ -197,6 +203,7 @@ const {
 
               <div class="game-page__preview-card-shell game-page__preview-card-shell--self">
                 <GameCard
+                  v-if="localPreviewCard"
                   :card="localPreviewCard"
                   :face-down="isLocalPreviewFaceDown"
                   :selected="gameStore.draftSelectedCardIndex !== null && !localRevealedPreviewCard"
@@ -204,6 +211,7 @@ const {
                     gameStore.privateState?.selectedCardIndex !== null && !localRevealedPreviewCard
                   "
                 />
+                <div v-else class="game-page__preview-card-placeholder">待出牌</div>
               </div>
 
               <div class="game-page__declare-slot game-page__declare-slot--right">
@@ -417,6 +425,10 @@ const {
   justify-content: center;
 }
 
+.game-page__table-zone {
+  position: relative;
+}
+
 .game-page__self-zone {
   align-items: flex-end;
 }
@@ -437,6 +449,40 @@ const {
   text-align: center;
   backdrop-filter: blur(8px);
   box-shadow: 0 8px 18px rgba(0, 0, 0, 0.18);
+}
+
+.game-page__action-notice {
+  position: absolute;
+  top: clamp(4px, 1.4dvh, 14px);
+  left: 50%;
+  z-index: 8;
+  transform: translateX(-50%);
+  max-width: min(calc(100vw - 32px), 420px);
+  padding: 10px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(211, 178, 91, 0.42);
+  color: #f7eed3;
+  background:
+    linear-gradient(180deg, rgba(47, 38, 18, 0.96), rgba(12, 24, 20, 0.96)),
+    rgba(12, 24, 20, 0.92);
+  box-shadow: 0 18px 36px rgba(0, 0, 0, 0.32);
+  font-size: clamp(0.86rem, 2.2vw, 1rem);
+  font-weight: 800;
+  text-align: center;
+  pointer-events: none;
+}
+
+.game-action-notice-enter-active,
+.game-action-notice-leave-active {
+  transition:
+    opacity 180ms ease,
+    transform 180ms ease;
+}
+
+.game-action-notice-enter-from,
+.game-action-notice-leave-to {
+  opacity: 0;
+  transform: translate(-50%, -10px);
 }
 
 .game-page__zone-anchor {

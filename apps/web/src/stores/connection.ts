@@ -53,6 +53,10 @@ function formatUserFacingSummary(summary: string, localSeat: PlayerSeat | null) 
     .replace(/\bB 号位/g, formatSeatLabel("B", localSeat));
 }
 
+function isOpponentSeat(seat: string, localSeat: PlayerSeat | null) {
+  return !!localSeat && seat !== localSeat;
+}
+
 const REALTIME_SESSION_STORAGE_KEY = "cunning-card:realtime-session";
 
 function readPersistedRealtimeSession(): PersistedRealtimeSession | null {
@@ -437,6 +441,9 @@ export const useConnectionStore = defineStore("connection", () => {
             ? "双低"
               : message.declareType;
       gameStore.pushLog(`${seatLabel}已宣称 ${declareTypeLabel}。`);
+      if (isOpponentSeat(message.seat, roomStore.localSeat)) {
+        gameStore.setGameActionNotice(`对方已宣称${declareTypeLabel}`);
+      }
     });
 
     nextRoom.onMessage("server:game.select_phase_started", () => {
@@ -445,6 +452,9 @@ export const useConnectionStore = defineStore("connection", () => {
 
     nextRoom.onMessage("server:game.player_selected", (message) => {
       gameStore.pushLog(`${formatSeatLabel(message.seat, roomStore.localSeat)}已出牌。`);
+      if (isOpponentSeat(message.seat, roomStore.localSeat)) {
+        gameStore.setGameActionNotice("对方已选牌");
+      }
     });
 
     nextRoom.onMessage("server:game.betting_started", () => {
@@ -457,15 +467,27 @@ export const useConnectionStore = defineStore("connection", () => {
       switch (message.action) {
         case PlayerActionType.Check:
           gameStore.pushLog(`${seatLabel}选择过牌。`);
+          if (isOpponentSeat(message.playerId, roomStore.localSeat)) {
+            gameStore.setGameActionNotice("对方过牌");
+          }
           break;
         case PlayerActionType.Call:
           gameStore.pushLog(`${seatLabel}选择跟注 ${message.amount ?? 0}。`);
+          if (isOpponentSeat(message.playerId, roomStore.localSeat)) {
+            gameStore.setGameActionNotice(`对方跟注 ${message.amount ?? 0}`);
+          }
           break;
         case PlayerActionType.Raise:
           gameStore.pushLog(`${seatLabel}选择加注 ${message.amount ?? 0}。`);
+          if (isOpponentSeat(message.playerId, roomStore.localSeat)) {
+            gameStore.setGameActionNotice(`对方加注 ${message.amount ?? 0}`);
+          }
           break;
         case PlayerActionType.Fold:
           gameStore.pushLog(`${seatLabel}选择弃牌。`);
+          if (isOpponentSeat(message.playerId, roomStore.localSeat)) {
+            gameStore.setGameActionNotice("对方弃牌");
+          }
           break;
         default:
           break;
@@ -483,6 +505,11 @@ export const useConnectionStore = defineStore("connection", () => {
           ? `${challengerLabel}质疑成功。`
           : `${challengerLabel}质疑失败。`,
       );
+      if (isOpponentSeat(message.challengerId, roomStore.localSeat)) {
+        gameStore.setGameActionNotice(
+          message.result === "SUCCESS" ? "对方质疑成功" : "对方质疑失败",
+        );
+      }
     });
 
     nextRoom.onMessage("server:game.reveal_started", () => {
