@@ -34,7 +34,7 @@ const isLogModalOpen = ref(false);
 const isDiscardModalOpen = ref(false);
 const isQuitModalOpen = ref(false);
 
-useGamePageSession(route);
+useGamePageSession(route, router);
 
 const pageStyle = computed(() => ({
   backgroundImage: `linear-gradient(180deg, rgba(5, 13, 10, 0.18), rgba(5, 13, 10, 0.8)), url(${tableBgMain})`,

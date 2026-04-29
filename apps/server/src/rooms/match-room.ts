@@ -56,6 +56,7 @@ type ActingContext = {
 
 const START_COUNTDOWN_SECONDS = 3;
 const ROUND_SETTLE_DELAY_MS = 3000;
+const MATCH_FINISH_CLEANUP_DELAY_MS = ROUND_SETTLE_DELAY_MS * 2;
 const SUITS = ["S", "H", "D", "C"] as const;
 const RANKS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"] as const;
 const LOW_RANKS = new Set(["2", "3", "4", "5", "6", "7"]);
@@ -1584,7 +1585,7 @@ export class MatchRoom extends Room<MatchRoomState> {
     this.hasPersistedMatchResult = true;
   }
 
-  private schedulePlayerCleanup(seat: PlayerSeat) {
+  private schedulePlayerCleanup(seat: PlayerSeat, delayMs = ROUND_SETTLE_DELAY_MS) {
     setTimeout(() => {
       const player = this.getPlayerBySeat(seat);
       if (!player) {
@@ -1592,7 +1593,7 @@ export class MatchRoom extends Room<MatchRoomState> {
       }
 
       this.finalizePlayerLeave(player);
-    }, ROUND_SETTLE_DELAY_MS);
+    }, delayMs);
   }
 
   private handlePlayerQuit(player: RuntimePlayer) {
@@ -1619,7 +1620,7 @@ export class MatchRoom extends Room<MatchRoomState> {
     }
 
     this.finishMatch(MatchEndReason.Quit);
-    this.schedulePlayerCleanup(player.seat);
+    this.schedulePlayerCleanup(player.seat, MATCH_FINISH_CLEANUP_DELAY_MS);
   }
   private finishMatch(endReason: MatchEndReason = MatchEndReason.Normal) {
     if (!this.gameState) {
@@ -2034,7 +2035,7 @@ export class MatchRoom extends Room<MatchRoomState> {
       }
 
       this.finishMatch(MatchEndReason.DisconnectLoss);
-      this.schedulePlayerCleanup(seat);
+      this.schedulePlayerCleanup(seat, MATCH_FINISH_CLEANUP_DELAY_MS);
       return;
     }
 
@@ -2057,6 +2058,8 @@ export class MatchRoom extends Room<MatchRoomState> {
 
     if (this.players.size < 2) {
       this.resetMatchContext();
+      this.state.roomStatus = RoomStatus.Waiting;
+      this.unlock();
     }
 
     this.syncRoomStatus();

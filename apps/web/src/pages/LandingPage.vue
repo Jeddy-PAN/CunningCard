@@ -304,6 +304,7 @@ onMounted(() => {
     <AppModal
       :open="isAccountModalOpen"
       :show-close-button="false"
+      content-align="center"
       @close="isAccountModalOpen = false"
     >
       <div class="landing-page__account-modal">

@@ -1,5 +1,6 @@
-import { computed, onBeforeUnmount, onMounted } from "vue";
-import type { RouteLocationNormalizedLoaded } from "vue-router";
+import { RoomStatus, RoundPhase } from "@cunning-card/shared";
+import { computed, onBeforeUnmount, onMounted, watch } from "vue";
+import type { RouteLocationNormalizedLoaded, Router } from "vue-router";
 
 import { buildRealtimeIdentity, normalizeRoomCode } from "../../../services/realtime";
 import { useAuthStore } from "../../../stores/auth";
@@ -7,7 +8,7 @@ import { useConnectionStore } from "../../../stores/connection";
 import { useGameStore } from "../../../stores/game";
 import { useRoomStore } from "../../../stores/room";
 
-export function useGamePageSession(route: RouteLocationNormalizedLoaded) {
+export function useGamePageSession(route: RouteLocationNormalizedLoaded, router: Router) {
   const authStore = useAuthStore();
   const connectionStore = useConnectionStore();
   const gameStore = useGameStore();
@@ -15,6 +16,7 @@ export function useGamePageSession(route: RouteLocationNormalizedLoaded) {
 
   let syncRetryTimer: ReturnType<typeof setInterval> | null = null;
   let syncRetryCount = 0;
+  let hasSeenMatchFinished = false;
 
   const fallbackRoomCode = computed(() =>
     normalizeRoomCode(
@@ -101,6 +103,46 @@ export function useGamePageSession(route: RouteLocationNormalizedLoaded) {
   onMounted(() => {
     void ensureGameContextFromRoute();
   });
+
+  watch(
+    () => gameStore.currentPhase,
+    (currentPhase) => {
+      if (currentPhase === RoundPhase.MatchFinished) {
+        hasSeenMatchFinished = true;
+      }
+    },
+    { immediate: true },
+  );
+
+  watch(
+    () => ({
+      gameState: gameStore.gameState,
+      localPlayer: roomStore.localPlayer,
+      roomCode: roomStore.roomCode,
+      roomState: roomStore.roomState,
+      roomStatus: roomStore.roomStatus,
+    }),
+    (state) => {
+      if (
+        !hasSeenMatchFinished ||
+        !state.roomState ||
+        !state.localPlayer ||
+        state.gameState ||
+        state.roomStatus === RoomStatus.Playing
+      ) {
+        return;
+      }
+
+      gameStore.reset();
+      roomStore.setRoomNotice("对方已离开，已返回房间等待下一位对手。");
+      void router.replace({
+        name: "room",
+        params: {
+          roomCode: state.roomCode,
+        },
+      });
+    },
+  );
 
   onBeforeUnmount(() => {
     clearSyncRetryTimer();

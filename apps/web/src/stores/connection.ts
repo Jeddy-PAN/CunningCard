@@ -348,6 +348,9 @@ export const useConnectionStore = defineStore("connection", () => {
       roomStore.setRoomState(nextRoomState);
       roomStore.setLocalSeat(nextLocalSeat ?? null);
       gameStore.setGameState(nextRoomState.game);
+      if (!nextRoomState.game) {
+        gameStore.setPrivateState(null);
+      }
 
       if (
         nextRoomState.game &&
