@@ -92,7 +92,7 @@ export function useGamePageViewModel() {
       !isConnectionLocked.value &&
       isLocalTurn.value &&
       betDiff.value > 0 &&
-      (localGamePlayer.value?.chips ?? 0) >= betDiff.value,
+      (localGamePlayer.value?.chips ?? 0) > 0,
   );
   const canChallenge = computed(
     () =>
@@ -109,7 +109,16 @@ export function useGamePageViewModel() {
     }
 
     const chips = localGamePlayer.value?.chips ?? 0;
-    return FIXED_BET_OPTIONS.filter((option) => chips >= betDiff.value + option);
+    const maxRaiseAmount = Math.max(0, chips - betDiff.value);
+    return FIXED_BET_OPTIONS.filter((option) => option <= maxRaiseAmount);
+  });
+
+  const maxRaiseAmount = computed(() => {
+    if (!isLocalTurn.value || isConnectionLocked.value) {
+      return 0;
+    }
+
+    return Math.max(0, (localGamePlayer.value?.chips ?? 0) - betDiff.value);
   });
 
   const canPickDeclare = computed(
@@ -359,6 +368,7 @@ export function useGamePageViewModel() {
     opponentRevealedPreviewCard,
     phaseLabel,
     potChips,
+    maxRaiseAmount,
     rebuildCards,
     rebuildKeepCount,
     settlementHint,

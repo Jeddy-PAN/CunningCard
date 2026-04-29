@@ -66,6 +66,7 @@ const {
   localPreviewCard,
   localRematchRequested,
   localRevealedPreviewCard,
+  maxRaiseAmount,
   opponentDeclaredType,
   opponentGamePlayer,
   opponentHasLockedCard,
@@ -274,6 +275,7 @@ const {
             :can-challenge="canChallenge"
             :can-fold="canFold"
             :available-raise-options="availableRaiseOptions"
+            :max-raise-amount="maxRaiseAmount"
             :center-notice="centerNotice"
             @pick-declare-type="handlePickDeclareType"
             @submit-declare="handleSubmitDeclare"

@@ -6,7 +6,6 @@ import {
   DECLARE_TIMEOUT_SEC,
   DeclareType,
   ErrorCode,
-  FIXED_BET_OPTIONS,
   IdentityType,
   INITIAL_CHIPS,
   LastResolutionType,
@@ -494,8 +493,8 @@ export class MatchRoom extends Room<MatchRoomState> {
       return;
     }
 
-    if (!this.canAfford(context.actingPlayer, diff)) {
-      this.sendServerError(client, ErrorCode.InsufficientChips, "Not enough chips to call.");
+    if (context.actingPlayer.chips <= 0) {
+      this.sendServerError(client, ErrorCode.InsufficientChips, "No chips left to call.");
       return;
     }
 
@@ -512,16 +511,11 @@ export class MatchRoom extends Room<MatchRoomState> {
       return;
     }
 
-    const raiseAmount = Math.trunc(payload.amount);
+    const raiseAmount = payload.amount;
     const diff = Math.max(0, context.opponentPlayer.currentBet - context.actingPlayer.currentBet);
 
-    if (raiseAmount <= 0) {
-      this.sendServerError(client, ErrorCode.InvalidBetAmount, "Raise amount must be positive.");
-      return;
-    }
-
-    if (!FIXED_BET_OPTIONS.includes(raiseAmount as (typeof FIXED_BET_OPTIONS)[number])) {
-      this.sendServerError(client, ErrorCode.InvalidBetAmount, "Raise amount is not allowed.");
+    if (!Number.isInteger(raiseAmount) || raiseAmount <= 0) {
+      this.sendServerError(client, ErrorCode.InvalidBetAmount, "Raise amount must be a positive integer.");
       return;
     }
 
@@ -1247,11 +1241,21 @@ export class MatchRoom extends Room<MatchRoomState> {
     }
 
     this.clearPhaseCountdown();
-    this.applyBet(context.actingPlayer, diff);
+    const callAmount = Math.min(diff, context.actingPlayer.chips);
+    this.applyBet(context.actingPlayer, callAmount);
     context.actingPlayer.status = PlayerRuntimeStatus.Called;
-    context.opponentPlayer.status = PlayerRuntimeStatus.Waiting;
-    this.broadcastActionApplied(context.actingPlayer.seat, PlayerActionType.Call, diff);
-    this.resolveReveal();
+    this.broadcastActionApplied(context.actingPlayer.seat, PlayerActionType.Call, callAmount);
+
+    if (callAmount < diff) {
+      context.opponentPlayer.status = PlayerRuntimeStatus.Waiting;
+      this.resolveReveal();
+      return;
+    }
+
+    this.equalCheckCount = 1;
+    this.setCurrentTurn(context.opponentPlayer.seat);
+    this.broadcastRoomSnapshot();
+    this.startBettingTurnCountdown();
   }
 
   private applyRaise(context: ActingContext, raiseAmount: number) {

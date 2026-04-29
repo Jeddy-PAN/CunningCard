@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { DeclareType, FIXED_BET_OPTIONS, RoundPhase } from "@cunning-card/shared";
+import { computed, ref } from "vue";
 
 import AppButton from "../../../components/base/AppButton.vue";
 
@@ -20,6 +21,7 @@ const props = defineProps<{
   canChallenge: boolean;
   canFold: boolean;
   availableRaiseOptions: number[];
+  maxRaiseAmount: number;
   centerNotice: string;
 }>();
 
@@ -39,6 +41,76 @@ const declareOptions = [
   { label: "混合", value: DeclareType.Mixed },
   { label: "双低", value: DeclareType.DoubleLow },
 ];
+
+const isCustomRaiseOpen = ref(false);
+const isFixedRaiseOpen = ref(false);
+const fixedRaiseValue = ref("");
+const customRaiseAmount = ref("");
+
+const fixedRaiseOptions = computed(() => [
+  ...FIXED_BET_OPTIONS.filter((amount) => props.availableRaiseOptions.includes(amount)).map(
+    (amount) => ({
+      label: `+${amount}`,
+      value: String(amount),
+    }),
+  ),
+  ...(props.maxRaiseAmount > 0
+    ? [
+        {
+          label: `All-in +${props.maxRaiseAmount}`,
+          value: "ALL_IN",
+        },
+      ]
+    : []),
+]);
+
+const parsedCustomRaiseAmount = computed(() => Number(customRaiseAmount.value));
+const isCustomRaiseValid = computed(
+  () =>
+    Number.isInteger(parsedCustomRaiseAmount.value) &&
+    parsedCustomRaiseAmount.value > 1 &&
+    parsedCustomRaiseAmount.value <= props.maxRaiseAmount,
+);
+
+function toggleCustomRaise() {
+  isCustomRaiseOpen.value = !isCustomRaiseOpen.value;
+  if (isCustomRaiseOpen.value) {
+    isFixedRaiseOpen.value = false;
+  }
+}
+
+function toggleFixedRaise() {
+  if (props.maxRaiseAmount <= 0) {
+    return;
+  }
+
+  isFixedRaiseOpen.value = !isFixedRaiseOpen.value;
+  if (isFixedRaiseOpen.value) {
+    isCustomRaiseOpen.value = false;
+  }
+}
+
+function handleFixedRaiseChange(value: string) {
+  fixedRaiseValue.value = value;
+  const amount = value === "ALL_IN" ? props.maxRaiseAmount : Number(value);
+
+  if (Number.isInteger(amount) && amount > 0 && amount <= props.maxRaiseAmount) {
+    emit("raise", amount);
+  }
+
+  fixedRaiseValue.value = "";
+  isFixedRaiseOpen.value = false;
+}
+
+function handleCustomRaise() {
+  if (!isCustomRaiseValid.value) {
+    return;
+  }
+
+  emit("raise", parsedCustomRaiseAmount.value);
+  customRaiseAmount.value = "";
+  isCustomRaiseOpen.value = false;
+}
 </script>
 
 <template>
@@ -108,14 +180,52 @@ const declareOptions = [
         </div>
 
         <div class="game-action-panel__bet-raises">
-          <AppButton
-            v-for="amount in FIXED_BET_OPTIONS"
-            :key="amount"
-            :label="`+${amount}`"
-            :disabled="!availableRaiseOptions.includes(amount)"
-            :tone="availableRaiseOptions.includes(amount) ? 'secondary' : 'ghost'"
-            @click="emit('raise', amount)"
-          />
+          <div class="game-action-panel__raise-control">
+            <button
+              class="game-action-panel__raise-trigger"
+              :disabled="maxRaiseAmount <= 0"
+              type="button"
+              @click="toggleFixedRaise"
+            >
+              固定加注
+            </button>
+
+            <div v-if="isFixedRaiseOpen" class="game-action-panel__raise-menu">
+              <button
+                v-for="option in fixedRaiseOptions"
+                :key="option.value"
+                class="game-action-panel__raise-menu-item"
+                type="button"
+                @click="handleFixedRaiseChange(option.value)"
+              >
+                {{ option.label }}
+              </button>
+            </div>
+          </div>
+
+          <div class="game-action-panel__raise-control game-action-panel__raise-control--custom">
+            <AppButton
+              label="自定义加注"
+              :disabled="maxRaiseAmount <= 1"
+              :tone="maxRaiseAmount > 1 ? 'secondary' : 'ghost'"
+              @click="toggleCustomRaise"
+            />
+            <template v-if="isCustomRaiseOpen">
+              <input
+                v-model="customRaiseAmount"
+                class="game-action-panel__raise-input"
+                inputmode="numeric"
+                pattern="[0-9]*"
+                :placeholder="`2-${maxRaiseAmount}`"
+                @keydown.enter.prevent="handleCustomRaise"
+              />
+              <AppButton
+                label="确定"
+                :disabled="!isCustomRaiseValid"
+                @click="handleCustomRaise"
+              />
+            </template>
+          </div>
         </div>
       </div>
     </template>
@@ -149,7 +259,7 @@ const declareOptions = [
   border-radius: 16px;
   width: min(100%, 760px);
   margin: 0 auto;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .game-action-panel :deep(.app-button) {
@@ -225,18 +335,122 @@ const declareOptions = [
 }
 
 .game-action-panel__row--betting {
+  position: relative;
+  z-index: 2;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: calc(var(--action-gap) + 2px);
   align-items: stretch;
 }
 
-.game-action-panel__bet-actions,
-.game-action-panel__bet-raises {
+.game-action-panel__bet-actions {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--action-gap);
   min-width: 0;
+}
+
+.game-action-panel__bet-raises {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.35fr);
+  gap: var(--action-gap);
+  min-width: 0;
+}
+
+.game-action-panel__raise-control {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--action-gap);
+  min-width: 0;
+}
+
+.game-action-panel__raise-control--custom {
+  grid-template-columns: minmax(0, 1fr) minmax(58px, 0.8fr) minmax(48px, 0.62fr);
+}
+
+.game-action-panel__raise-select,
+.game-action-panel__raise-input {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--action-height);
+  padding: 0 8px;
+  border: 1px solid rgba(211, 178, 91, 0.22);
+  border-radius: var(--action-radius);
+  background: rgba(7, 19, 16, 0.74);
+  color: #f2efe8;
+  font-size: var(--action-font-size);
+  outline: none;
+}
+
+.game-action-panel__raise-trigger {
+  position: relative;
+  width: 100%;
+  min-height: var(--action-height);
+  padding: 0 24px 0 8px;
+  border: 1px solid rgba(242, 239, 232, 0.14);
+  border-radius: var(--action-radius);
+  background: rgba(242, 239, 232, 0.08);
+  color: #f2efe8;
+  font-size: var(--action-font-size);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.game-action-panel__raise-trigger::after {
+  content: "";
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid rgba(243, 216, 141, 0.9);
+  border-bottom: 2px solid rgba(243, 216, 141, 0.9);
+  transform: translateY(-65%) rotate(45deg);
+}
+
+.game-action-panel__raise-trigger:disabled {
+  opacity: 0.56;
+  cursor: not-allowed;
+}
+
+.game-action-panel__raise-menu {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 10;
+  display: grid;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid rgba(211, 178, 91, 0.28);
+  border-radius: 12px;
+  background: rgba(7, 19, 16, 0.96);
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.34);
+  backdrop-filter: blur(12px);
+}
+
+.game-action-panel__raise-menu-item {
+  min-height: 30px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: rgba(242, 239, 232, 0.06);
+  color: #f3d88d;
+  font-size: var(--action-font-size);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.game-action-panel__raise-menu-item:hover {
+  border-color: rgba(211, 178, 91, 0.38);
+  background: rgba(211, 178, 91, 0.18);
+  color: #fff6d6;
+}
+
+.game-action-panel__raise-select:focus,
+.game-action-panel__raise-input:focus {
+  border-color: rgba(211, 178, 91, 0.52);
+  box-shadow: 0 0 0 2px rgba(211, 178, 91, 0.12);
 }
 
 .game-action-panel__row--waiting {
