@@ -2,6 +2,13 @@ import type { DeclareType, GamePrivateState, GameState } from "@cunning-card/sha
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 
+export type RoundResultNotice = {
+  title: string;
+  chipDelta: number;
+  localChips: number;
+  summary: string;
+};
+
 export const useGameStore = defineStore("game", () => {
   const gameState = ref<GameState | null>(null);
   const privateState = ref<GamePrivateState | null>(null);
@@ -9,6 +16,7 @@ export const useGameStore = defineStore("game", () => {
   const draftSelectedCardIndex = ref<0 | 1 | null>(null);
   const draftRebuildSelectedIndexes = ref<number[]>([]);
   const latestLogEntries = ref<string[]>([]);
+  const roundResultNotice = ref<RoundResultNotice | null>(null);
 
   const currentPhase = computed(() => gameState.value?.phase ?? null);
   const currentTurnSeat = computed(() => gameState.value?.currentTurnSeat ?? null);
@@ -88,6 +96,14 @@ export const useGameStore = defineStore("game", () => {
     latestLogEntries.value = [entry, ...latestLogEntries.value].slice(0, 8);
   }
 
+  function setRoundResultNotice(nextNotice: RoundResultNotice) {
+    roundResultNotice.value = nextNotice;
+  }
+
+  function clearRoundResultNotice() {
+    roundResultNotice.value = null;
+  }
+
   function reset() {
     gameState.value = null;
     privateState.value = null;
@@ -95,6 +111,7 @@ export const useGameStore = defineStore("game", () => {
     draftSelectedCardIndex.value = null;
     draftRebuildSelectedIndexes.value = [];
     latestLogEntries.value = [];
+    roundResultNotice.value = null;
   }
 
   return {
@@ -107,11 +124,14 @@ export const useGameStore = defineStore("game", () => {
     latestLogEntries,
     pot,
     privateState,
+    roundResultNotice,
     pushLog,
     reset,
+    clearRoundResultNotice,
     clearDraftRebuildSelectedIndexes,
     setDraftDeclareType,
     setDraftSelectedCardIndex,
+    setRoundResultNotice,
     toggleDraftRebuildSelectedIndex,
     setGameState,
     setPrivateState,

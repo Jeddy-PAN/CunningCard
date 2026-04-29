@@ -124,6 +124,14 @@ const suitAssetSrc = computed(() => {
   return SUIT_ASSET_MAP[cardSuit.value] ?? "";
 });
 
+const cardText = computed(() => {
+  if (!props.card) {
+    return "?";
+  }
+
+  return props.card.slice(1) || props.card;
+});
+
 const frameSrc = computed(() => {
   if (props.locked) {
     return cardFrameFrontLocked;
@@ -198,7 +206,7 @@ function handleDoubleClick() {
         </div>
       </div>
       <div v-else class="game-card__placeholder">
-        <span>{{ card || "?" }}</span>
+        <span>{{ cardText }}</span>
       </div>
     </template>
     <span v-if="caption" class="game-card__caption">{{ caption }}</span>

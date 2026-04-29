@@ -55,7 +55,7 @@ type ActingContext = {
 };
 
 const START_COUNTDOWN_SECONDS = 3;
-const ROUND_SETTLE_DELAY_MS = 1500;
+const ROUND_SETTLE_DELAY_MS = 3000;
 const SUITS = ["S", "H", "D", "C"] as const;
 const RANKS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"] as const;
 const LOW_RANKS = new Set(["2", "3", "4", "5", "6", "7"]);
@@ -95,6 +95,10 @@ function getOpponentSeat(seat: PlayerSeat) {
 
 function getCardRank(card: string) {
   return card.slice(1);
+}
+
+function formatCardText(card: string) {
+  return getCardRank(card);
 }
 
 function isHighCard(card: string) {
@@ -1323,6 +1327,8 @@ export class MatchRoom extends Room<MatchRoomState> {
       B: seatBCard,
     };
 
+    const seatACardText = formatCardText(seatACard);
+    const seatBCardText = formatCardText(seatBCard);
     const compareResult = compareCards(seatACard, seatBCard);
     this.discardSelectedCardsForAll();
 
@@ -1333,7 +1339,7 @@ export class MatchRoom extends Room<MatchRoomState> {
 
       this.finishRound(
         LastResolutionType.RevealDraw,
-        `双方比牌平局，${seatACard} 对 ${seatBCard}，各自收回本回合下注。`,
+        `双方比牌平局，${seatACardText} 对 ${seatBCardText}，各自收回本回合下注。`,
         this.gameState.firstSeatThisRound,
       );
       return;
@@ -1345,7 +1351,7 @@ export class MatchRoom extends Room<MatchRoomState> {
 
     this.finishRound(
       LastResolutionType.RevealWin,
-      `${winnerSeat} 号位比牌获胜，${seatACard} 对 ${seatBCard}。`,
+      `${winnerSeat} 号位比牌获胜，${seatACardText} 对 ${seatBCardText}。`,
       loserSeat,
     );
   }

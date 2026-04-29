@@ -7,6 +7,7 @@ import tableBgMain from "../assets/game/table/table_bg_main.webp";
 import GameCard from "../components/game/GameCard.vue";
 import GameActionPanel from "../features/game/components/GameActionPanel.vue";
 import GameHandRow from "../features/game/components/GameHandRow.vue";
+import GameRoundResultModal from "../features/game/components/GameRoundResultModal.vue";
 import GameSettlementModal from "../features/game/components/GameSettlementModal.vue";
 import GameTableCenter from "../features/game/components/GameTableCenter.vue";
 import GameTopBar from "../features/game/components/GameTopBar.vue";
@@ -325,6 +326,14 @@ const {
       @request-rematch="handleRequestRematch"
       @cancel-rematch="handleCancelRematch"
       @back-to-landing="handleBackToLanding"
+    />
+
+    <GameRoundResultModal
+      :open="!!gameStore.roundResultNotice"
+      :title="gameStore.roundResultNotice?.title ?? ''"
+      :chip-delta="gameStore.roundResultNotice?.chipDelta ?? 0"
+      :local-chips="gameStore.roundResultNotice?.localChips ?? '-'"
+      :summary="gameStore.roundResultNotice?.summary ?? ''"
     />
   </main>
 </template>

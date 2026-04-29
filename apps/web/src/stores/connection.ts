@@ -4,7 +4,7 @@ import type {
   RoomState,
   ServerEventMap,
 } from "@cunning-card/shared";
-import { PlayerActionType, RoomStatus } from "@cunning-card/shared";
+import { PlayerActionType, RoomStatus, RoundPhase } from "@cunning-card/shared";
 import { Client, Room } from "colyseus.js";
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
@@ -41,6 +41,16 @@ function findOpponentPlayer(roomState: RoomState | null, localSeat: PlayerSeat |
   }
 
   return roomState.players.find((player) => player.seat !== localSeat) ?? null;
+}
+
+function formatSeatLabel(seat: string, localSeat: PlayerSeat | null) {
+  return seat === localSeat ? "我" : "对方";
+}
+
+function formatUserFacingSummary(summary: string, localSeat: PlayerSeat | null) {
+  return summary
+    .replace(/\bA 号位/g, formatSeatLabel("A", localSeat))
+    .replace(/\bB 号位/g, formatSeatLabel("B", localSeat));
 }
 
 const REALTIME_SESSION_STORAGE_KEY = "cunning-card:realtime-session";
@@ -262,6 +272,9 @@ export const useConnectionStore = defineStore("connection", () => {
     const roomStore = useRoomStore();
     const gameStore = useGameStore();
     let hasReceivedSnapshot = false;
+    let trackedRoundNumber = 0;
+    let roundStartChipsBySeat = new Map<PlayerSeat, number>();
+    let roundResultNoticeTimeout: ReturnType<typeof setTimeout> | null = null;
 
     activeRoom.value = nextRoom;
     setPersistedRealtimeSession({
@@ -331,6 +344,19 @@ export const useConnectionStore = defineStore("connection", () => {
       roomStore.setRoomState(nextRoomState);
       roomStore.setLocalSeat(nextLocalSeat ?? null);
       gameStore.setGameState(nextRoomState.game);
+
+      if (
+        nextRoomState.game &&
+        nextRoomState.game.roundNumber !== trackedRoundNumber &&
+        nextRoomState.game.phase !== RoundPhase.RoundSettled &&
+        nextRoomState.game.phase !== RoundPhase.MatchFinished
+      ) {
+        trackedRoundNumber = nextRoomState.game.roundNumber;
+        roundStartChipsBySeat = new Map(
+          nextRoomState.game.players.map((player) => [player.seat, player.chips]),
+        );
+      }
+
       setPersistedRealtimeSession({
         roomCode: nextRoomState.roomCode,
         roomId: nextRoomState.roomId || nextRoom.roomId || persistedRoomId.value,
@@ -344,7 +370,40 @@ export const useConnectionStore = defineStore("connection", () => {
 
       const nextResolutionSummary = nextRoomState.game?.lastResolution?.summary ?? "";
       if (nextResolutionSummary && nextResolutionSummary !== previousResolutionSummary) {
-        gameStore.pushLog(nextResolutionSummary);
+        const userFacingResolutionSummary = formatUserFacingSummary(
+          nextResolutionSummary,
+          nextLocalSeat,
+        );
+        gameStore.pushLog(userFacingResolutionSummary);
+
+        if (nextLocalSeat && nextRoomState.game) {
+          const nextLocalGamePlayer =
+            nextRoomState.game.players.find((player) => player.seat === nextLocalSeat) ?? null;
+          const startChips =
+            roundStartChipsBySeat.get(nextLocalSeat) ??
+            previousRoomState?.game?.players.find((player) => player.seat === nextLocalSeat)?.chips ??
+            nextLocalGamePlayer?.chips ??
+            0;
+
+          if (nextLocalGamePlayer) {
+            const chipDelta = nextLocalGamePlayer.chips - startChips;
+            gameStore.setRoundResultNotice({
+              title: chipDelta > 0 ? "本轮获胜" : chipDelta < 0 ? "本轮失利" : "本轮平局",
+              chipDelta,
+              localChips: nextLocalGamePlayer.chips,
+              summary: userFacingResolutionSummary,
+            });
+
+            if (roundResultNoticeTimeout) {
+              clearTimeout(roundResultNoticeTimeout);
+            }
+
+            roundResultNoticeTimeout = setTimeout(() => {
+              gameStore.clearRoundResultNotice();
+              roundResultNoticeTimeout = null;
+            }, 3000);
+          }
+        }
       }
 
       if (
@@ -368,15 +427,16 @@ export const useConnectionStore = defineStore("connection", () => {
     });
 
     nextRoom.onMessage("server:game.player_declared", (message) => {
+      const seatLabel = formatSeatLabel(message.seat, roomStore.localSeat);
       const declareTypeLabel =
         message.declareType === "DOUBLE_HIGH"
           ? "双高"
           : message.declareType === "MIXED"
             ? "混合"
             : message.declareType === "DOUBLE_LOW"
-              ? "双低"
+            ? "双低"
               : message.declareType;
-      gameStore.pushLog(`${message.seat} 号位已宣称 ${declareTypeLabel}。`);
+      gameStore.pushLog(`${seatLabel}已宣称 ${declareTypeLabel}。`);
     });
 
     nextRoom.onMessage("server:game.select_phase_started", () => {
@@ -384,7 +444,7 @@ export const useConnectionStore = defineStore("connection", () => {
     });
 
     nextRoom.onMessage("server:game.player_selected", (message) => {
-      gameStore.pushLog(`${message.seat} 号位已出牌。`);
+      gameStore.pushLog(`${formatSeatLabel(message.seat, roomStore.localSeat)}已出牌。`);
     });
 
     nextRoom.onMessage("server:game.betting_started", () => {
@@ -392,7 +452,7 @@ export const useConnectionStore = defineStore("connection", () => {
     });
 
     nextRoom.onMessage("server:game.action_applied", (message) => {
-      const seatLabel = `${message.playerId} 号位`;
+      const seatLabel = formatSeatLabel(message.playerId, roomStore.localSeat);
 
       switch (message.action) {
         case PlayerActionType.Check:
@@ -417,10 +477,11 @@ export const useConnectionStore = defineStore("connection", () => {
     });
 
     nextRoom.onMessage("server:game.challenge_result", (message) => {
+      const challengerLabel = formatSeatLabel(message.challengerId, roomStore.localSeat);
       gameStore.pushLog(
         message.result === "SUCCESS"
-          ? `${message.challengerId} 号位质疑成功。`
-          : `${message.challengerId} 号位质疑失败。`,
+          ? `${challengerLabel}质疑成功。`
+          : `${challengerLabel}质疑失败。`,
       );
     });
 
