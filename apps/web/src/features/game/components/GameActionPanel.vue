@@ -13,6 +13,7 @@ const props = defineProps<{
   draftDeclareType: DeclareType | null;
   selectedCardIndex: number | null;
   isConnectionLocked: boolean;
+  canPickDeclare: boolean;
   canSubmitDeclare: boolean;
   canCheck: boolean;
   canCall: boolean;
@@ -60,7 +61,7 @@ const declareOptions = [
       </div>
     </template>
 
-    <template v-else-if="currentPhase === RoundPhase.DeclareSelect">
+    <template v-else-if="currentPhase === RoundPhase.Declare">
       <div class="game-action-panel__row game-action-panel__row--declare">
         <button
           v-for="option in declareOptions"
@@ -70,7 +71,7 @@ const declareOptions = [
             'game-action-panel__declare-button--active':
               (submittedDeclareType ?? draftDeclareType) === option.value,
           }"
-          :disabled="selectedCardIndex !== null || isConnectionLocked"
+          :disabled="!canPickDeclare"
           type="button"
           @click="emit('pickDeclareType', option.value)"
         >
@@ -78,10 +79,22 @@ const declareOptions = [
         </button>
 
         <AppButton
-          :label="selectedCardIndex !== null ? '已提交' : '确认宣称'"
+          :label="submittedDeclareType !== null ? '已宣称' : '确认宣称'"
           :disabled="!canSubmitDeclare"
           @click="emit('submitDeclare')"
         />
+      </div>
+    </template>
+
+    <template v-else-if="currentPhase === RoundPhase.Select">
+      <div class="game-action-panel__row game-action-panel__row--waiting">
+        <strong>
+          {{
+            selectedCardIndex !== null
+              ? "已出牌，等待对手"
+              : "单击手牌选中，点击右侧出牌；也可以双击手牌直接出牌"
+          }}
+        </strong>
       </div>
     </template>
 
@@ -151,8 +164,14 @@ const declareOptions = [
   min-width: 0;
 }
 
-.game-action-panel__row--declare,
 .game-action-panel__row--rebuild {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--action-gap);
+  align-items: stretch;
+}
+
+.game-action-panel__row--declare {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--action-gap);

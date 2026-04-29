@@ -379,6 +379,14 @@ export const useConnectionStore = defineStore("connection", () => {
       gameStore.pushLog(`${message.seat} 号位已宣称 ${declareTypeLabel}。`);
     });
 
+    nextRoom.onMessage("server:game.select_phase_started", () => {
+      gameStore.pushLog("请选择一张手牌出牌。");
+    });
+
+    nextRoom.onMessage("server:game.player_selected", (message) => {
+      gameStore.pushLog(`${message.seat} 号位已出牌。`);
+    });
+
     nextRoom.onMessage("server:game.betting_started", () => {
       gameStore.pushLog("下注阶段已开始。");
     });

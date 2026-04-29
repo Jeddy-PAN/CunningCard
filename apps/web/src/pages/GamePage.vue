@@ -45,7 +45,9 @@ const {
   canChallenge,
   canCheck,
   canFold,
+  canPickDeclare,
   canSubmitDeclare,
+  canPlaySelectedCard,
   canSubmitRebuild,
   centerNotice,
   connectionStatusText,
@@ -87,6 +89,8 @@ const {
   handleCheck,
   handleFold,
   handlePickDeclareType,
+  handlePlayCard,
+  handlePlaySelectedCard,
   handleRaise,
   handleRequestRematch,
   handleSelectRebuildCard,
@@ -96,6 +100,7 @@ const {
 } = useGamePageActions({
   router,
   canSubmitDeclare,
+  canPlaySelectedCard,
   canSubmitRebuild,
   isConnectionLocked,
 });
@@ -151,7 +156,7 @@ const {
                   v-if="shouldRenderOpponentPreview"
                   :card="opponentPreviewCard"
                   :face-down="
-                    isOpponentPreviewFaceDown || gameStore.currentPhase === RoundPhase.DeclareSelect
+                    isOpponentPreviewFaceDown || gameStore.currentPhase === RoundPhase.Select
                   "
                   :locked="opponentHasLockedCard && !opponentRevealedPreviewCard"
                 />
@@ -216,8 +221,12 @@ const {
                 :draft-selected-card-index="gameStore.draftSelectedCardIndex"
                 :locked-selected-card-index="gameStore.privateState?.selectedCardIndex ?? null"
                 :is-connection-locked="isConnectionLocked"
+                :is-card-selection-phase="gameStore.currentPhase === RoundPhase.Select"
+                :can-play-selected-card="canPlaySelectedCard"
                 @select-rebuild-card="handleSelectRebuildCard"
                 @select-card="selectCard"
+                @play-card="handlePlayCard"
+                @play-selected-card="handlePlaySelectedCard"
               />
             </div>
 
@@ -258,6 +267,7 @@ const {
             :draft-declare-type="gameStore.draftDeclareType"
             :selected-card-index="gameStore.privateState?.selectedCardIndex ?? null"
             :is-connection-locked="isConnectionLocked"
+            :can-pick-declare="canPickDeclare"
             :can-submit-declare="canSubmitDeclare"
             :can-check="canCheck"
             :can-call="canCall"

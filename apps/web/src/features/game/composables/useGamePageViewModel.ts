@@ -112,14 +112,25 @@ export function useGamePageViewModel() {
     return FIXED_BET_OPTIONS.filter((option) => chips >= betDiff.value + option);
   });
 
-  const canSubmitDeclare = computed(
+  const canPickDeclare = computed(
     () =>
       !isConnectionLocked.value &&
-      gameStore.currentPhase === RoundPhase.DeclareSelect &&
+      gameStore.currentPhase === RoundPhase.Declare &&
       !isAwaitingHandRebuild.value &&
-      !!gameStore.draftDeclareType &&
-      gameStore.draftSelectedCardIndex !== null &&
-      gameStore.privateState?.selectedCardIndex === null,
+      gameStore.privateState?.submittedDeclareType === null,
+  );
+
+  const canSubmitDeclare = computed(
+    () => canPickDeclare.value && gameStore.draftDeclareType !== null,
+  );
+
+  const canPlaySelectedCard = computed(
+    () =>
+      !isConnectionLocked.value &&
+      gameStore.currentPhase === RoundPhase.Select &&
+      !isAwaitingHandRebuild.value &&
+      gameStore.privateState?.selectedCardIndex === null &&
+      gameStore.draftSelectedCardIndex !== null,
   );
 
   const canSubmitRebuild = computed(
@@ -146,7 +157,10 @@ export function useGamePageViewModel() {
   const phaseLabel = computed(() => {
     switch (gameStore.currentPhase) {
       case RoundPhase.DeclareSelect:
-        return "宣称选牌";
+      case RoundPhase.Declare:
+        return "宣称阶段";
+      case RoundPhase.Select:
+        return "出牌阶段";
       case RoundPhase.Betting:
         return "下注阶段";
       case RoundPhase.ChallengeResolving:
@@ -177,7 +191,14 @@ export function useGamePageViewModel() {
 
     switch (gameStore.currentPhase) {
       case RoundPhase.DeclareSelect:
-        return gameStore.privateState?.selectedCardIndex !== null ? "等待对手" : "选择宣称";
+      case RoundPhase.Declare:
+        return gameStore.privateState?.submittedDeclareType !== null
+          ? "等待对手宣称"
+          : "选择宣称";
+      case RoundPhase.Select:
+        return gameStore.privateState?.selectedCardIndex !== null
+          ? "等待对手出牌"
+          : "选择一张牌出牌";
       case RoundPhase.Betting:
         return isLocalTurn.value ? "轮到你行动" : "等待对手行动";
       case RoundPhase.ChallengeResolving:
@@ -256,7 +277,7 @@ export function useGamePageViewModel() {
     () =>
       !!opponentPreviewCard.value ||
       isOpponentPreviewFaceDown.value ||
-      gameStore.currentPhase === RoundPhase.DeclareSelect,
+      gameStore.currentPhase === RoundPhase.Select,
   );
 
   const discardCount = computed(() => gameStore.gameState?.discardCount ?? 0);
@@ -303,7 +324,9 @@ export function useGamePageViewModel() {
     canChallenge,
     canCheck,
     canFold,
+    canPickDeclare,
     canSubmitDeclare,
+    canPlaySelectedCard,
     canSubmitRebuild,
     centerNotice,
     connectionStatusText,

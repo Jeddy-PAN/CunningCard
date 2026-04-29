@@ -8,6 +8,7 @@ import { useGameStore } from "../../../stores/game";
 type GamePageActionsOptions = {
   router: Router;
   canSubmitDeclare: ComputedRef<boolean>;
+  canPlaySelectedCard: ComputedRef<boolean>;
   canSubmitRebuild: ComputedRef<boolean>;
   isConnectionLocked: ComputedRef<boolean>;
 };
@@ -18,7 +19,7 @@ export function useGamePageActions(options: GamePageActionsOptions) {
 
   function selectCard(index: 0 | 1) {
     if (
-      gameStore.currentPhase !== RoundPhase.DeclareSelect ||
+      gameStore.currentPhase !== RoundPhase.Select ||
       gameStore.privateState?.selectedCardIndex !== null ||
       options.isConnectionLocked.value
     ) {
@@ -30,8 +31,8 @@ export function useGamePageActions(options: GamePageActionsOptions) {
 
   function handlePickDeclareType(declareType: DeclareType) {
     if (
-      gameStore.currentPhase !== RoundPhase.DeclareSelect ||
-      gameStore.privateState?.selectedCardIndex !== null ||
+      gameStore.currentPhase !== RoundPhase.Declare ||
+      gameStore.privateState?.submittedDeclareType !== null ||
       options.isConnectionLocked.value
     ) {
       return;
@@ -45,9 +46,34 @@ export function useGamePageActions(options: GamePageActionsOptions) {
       return;
     }
 
-    connectionStore.sendRoomMessage("client:game.declare_and_select", {
+    connectionStore.sendRoomMessage("client:game.declare", {
       declareType: gameStore.draftDeclareType,
+    });
+  }
+
+  function handlePlaySelectedCard() {
+    if (!options.canPlaySelectedCard.value || gameStore.draftSelectedCardIndex === null) {
+      return;
+    }
+
+    connectionStore.sendRoomMessage("client:game.select_card", {
       selectedCardIndex: gameStore.draftSelectedCardIndex as 0 | 1,
+    });
+  }
+
+  function handlePlayCard(index: 0 | 1) {
+    selectCard(index);
+
+    if (
+      gameStore.currentPhase !== RoundPhase.Select ||
+      gameStore.privateState?.selectedCardIndex !== null ||
+      options.isConnectionLocked.value
+    ) {
+      return;
+    }
+
+    connectionStore.sendRoomMessage("client:game.select_card", {
+      selectedCardIndex: index,
     });
   }
 
@@ -116,6 +142,8 @@ export function useGamePageActions(options: GamePageActionsOptions) {
     handleRequestRematch,
     handleSelectRebuildCard,
     handleSubmitDeclare,
+    handlePlayCard,
+    handlePlaySelectedCard,
     handleSubmitRebuildHand,
     selectCard,
   };

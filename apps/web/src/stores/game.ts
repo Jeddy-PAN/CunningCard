@@ -20,6 +20,7 @@ export const useGameStore = defineStore("game", () => {
 
   function setPrivateState(nextPrivateState: GamePrivateState | null) {
     const previousRebuildCards = privateState.value?.rebuildSelectableCards.join("|") ?? "";
+    const previousHandCards = privateState.value?.handCards.join("|") ?? "";
     privateState.value = nextPrivateState;
 
     if (!nextPrivateState) {
@@ -32,10 +33,14 @@ export const useGameStore = defineStore("game", () => {
     // Keep local draft choices until the server confirms submission.
     if (nextPrivateState.submittedDeclareType !== null) {
       draftDeclareType.value = nextPrivateState.submittedDeclareType;
+    } else {
+      draftDeclareType.value = null;
     }
 
     if (nextPrivateState.selectedCardIndex !== null) {
       draftSelectedCardIndex.value = nextPrivateState.selectedCardIndex;
+    } else if (nextPrivateState.handCards.join("|") !== previousHandCards) {
+      draftSelectedCardIndex.value = null;
     }
 
     const nextRebuildCards = nextPrivateState.rebuildSelectableCards.join("|");

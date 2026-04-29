@@ -53,6 +53,14 @@ export type DeclareAndSelectPayload = {
   selectedCardIndex: 0 | 1;
 };
 
+export type DeclarePayload = {
+  declareType: DeclareType;
+};
+
+export type SelectCardPayload = {
+  selectedCardIndex: 0 | 1;
+};
+
 export type RaisePayload = {
   amount: number;
 };

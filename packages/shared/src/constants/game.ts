@@ -1,6 +1,8 @@
 export const INITIAL_CHIPS = 1000;
 export const ANTE_AMOUNT = 1;
 export const DECLARE_SELECT_TIMEOUT_SEC = 15;
+export const DECLARE_TIMEOUT_SEC = 15;
+export const SELECT_CARD_TIMEOUT_SEC = 15;
 export const BETTING_ACTION_TIMEOUT_SEC = 15;
 export const REBUILD_HAND_TIMEOUT_SEC = 15;
 export const RECONNECT_TIMEOUT_SEC = 30;

@@ -69,6 +69,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   click: [];
+  dblclick: [];
 }>();
 
 const cardRank = computed(() => {
@@ -142,6 +143,14 @@ function handleClick() {
 
   emit("click");
 }
+
+function handleDoubleClick() {
+  if (props.disabled || !props.interactive) {
+    return;
+  }
+
+  emit("dblclick");
+}
 </script>
 
 <template>
@@ -156,6 +165,7 @@ function handleClick() {
     :disabled="disabled"
     type="button"
     @click="handleClick"
+    @dblclick="handleDoubleClick"
   >
     <img
       v-if="faceDown"

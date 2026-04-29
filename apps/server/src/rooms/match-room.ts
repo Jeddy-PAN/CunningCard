@@ -3,7 +3,7 @@ import { Room } from "colyseus";
 import {
   ANTE_AMOUNT,
   BETTING_ACTION_TIMEOUT_SEC,
-  DECLARE_SELECT_TIMEOUT_SEC,
+  DECLARE_TIMEOUT_SEC,
   DeclareType,
   ErrorCode,
   FIXED_BET_OPTIONS,
@@ -20,12 +20,15 @@ import {
   REBUILD_HAND_TIMEOUT_SEC,
   ROOM_RECONNECT_TIMEOUT_SEC,
   RoundPhase,
+  SELECT_CARD_TIMEOUT_SEC,
   RoomStatus,
+  type DeclarePayload,
   type DeclareAndSelectPayload,
   type GamePrivateState,
   type GameState,
   type InGamePlayerState,
   type RaisePayload,
+  type SelectCardPayload,
   type RebuildHandPayload,
   type RoomPlayer,
   type RoomState,
@@ -175,6 +178,12 @@ export class MatchRoom extends Room<MatchRoomState> {
     this.onMessage("client:room.leave", (client) => client.leave());
     this.onMessage("client:game.declare_and_select", (client, payload) =>
       this.handleDeclareAndSelect(client, payload),
+    );
+    this.onMessage("client:game.declare", (client, payload) =>
+      this.handleDeclare(client, payload),
+    );
+    this.onMessage("client:game.select_card", (client, payload) =>
+      this.handleSelectCard(client, payload),
     );
     this.onMessage("client:game.check", (client) => this.handleCheck(client));
     this.onMessage("client:game.call", (client) => this.handleCall(client));
@@ -366,13 +375,68 @@ export class MatchRoom extends Room<MatchRoomState> {
       return;
     }
 
-    if (this.gameState.phase !== RoundPhase.DeclareSelect) {
+    if (this.gameState.phase !== RoundPhase.Declare && this.gameState.phase !== RoundPhase.Select) {
+      this.sendServerError(client, ErrorCode.InvalidPhase, "Current phase does not accept declare.");
+      return;
+    }
+
+    if (this.gameState.phase === RoundPhase.Declare) {
+      this.handleDeclare(client, { declareType: payload.declareType });
+      return;
+    }
+
+    if (this.gameState.phase === RoundPhase.Select) {
+      this.handleSelectCard(client, { selectedCardIndex: payload.selectedCardIndex });
+    }
+  }
+
+  private handleDeclare(client: Client, payload: DeclarePayload) {
+    const player = this.getPlayerBySessionId(client.sessionId);
+    if (!player || !this.gameState) {
+      return;
+    }
+
+    if (this.rejectIfReconnectPending(client)) {
+      return;
+    }
+
+    if (this.gameState.phase !== RoundPhase.Declare) {
       this.sendServerError(client, ErrorCode.InvalidPhase, "Current phase does not accept declare.");
       return;
     }
 
     if (!Object.values(DeclareType).includes(payload.declareType)) {
       this.sendServerError(client, ErrorCode.DeclareRequired, "Declare type is required.");
+      return;
+    }
+
+    const gamePlayer = this.getGamePlayerState(player.seat);
+    if (gamePlayer?.declaredType) {
+      this.sendServerError(client, ErrorCode.CardAlreadyLocked, "Declare type is already submitted.");
+      return;
+    }
+
+    this.applyDeclare(player.seat, payload.declareType);
+  }
+
+  private handleSelectCard(client: Client, payload: SelectCardPayload) {
+    const player = this.getPlayerBySessionId(client.sessionId);
+    if (!player || !this.gameState) {
+      return;
+    }
+
+    if (this.rejectIfReconnectPending(client)) {
+      return;
+    }
+
+    if (this.gameState.phase !== RoundPhase.Select) {
+      this.sendServerError(client, ErrorCode.InvalidPhase, "Current phase does not accept card selection.");
+      return;
+    }
+
+    const gamePlayer = this.getGamePlayerState(player.seat);
+    if (!gamePlayer?.declaredType) {
+      this.sendServerError(client, ErrorCode.DeclareRequired, "Declare type is required before selecting card.");
       return;
     }
 
@@ -387,7 +451,12 @@ export class MatchRoom extends Room<MatchRoomState> {
       return;
     }
 
-    this.applyDeclareAndSelect(player.seat, payload.declareType, payload.selectedCardIndex);
+    if (gamePlayer.selectedCardLocked || privateState.selectedCardIndex !== null) {
+      this.sendServerError(client, ErrorCode.CardAlreadyLocked, "Selected card is already submitted.");
+      return;
+    }
+
+    this.applySelectCard(player.seat, payload.selectedCardIndex);
   }
 
   private handleCheck(client: Client) {
@@ -899,7 +968,7 @@ export class MatchRoom extends Room<MatchRoomState> {
     this.pendingRoundNextFirstSeat = null;
     this.equalCheckCount = 0;
     this.gameState.roundNumber += 1;
-    this.gameState.phase = RoundPhase.DeclareSelect;
+    this.gameState.phase = RoundPhase.Declare;
     this.gameState.currentTurnSeat = null;
     this.gameState.firstSeatThisRound = firstSeatThisRound;
     this.gameState.pot = 0;
@@ -941,7 +1010,7 @@ export class MatchRoom extends Room<MatchRoomState> {
     this.broadcastRoomSnapshot();
     this.broadcast("server:game.round_started", {});
     this.broadcast("server:game.declare_phase_started", {});
-    this.startPhaseCountdown(DECLARE_SELECT_TIMEOUT_SEC, () => {
+    this.startPhaseCountdown(DECLARE_TIMEOUT_SEC, () => {
       this.autoResolveDeclareSelections();
     });
   }
@@ -987,27 +1056,21 @@ export class MatchRoom extends Room<MatchRoomState> {
     } satisfies ServerEventMap["server:game.private_state"]);
   }
 
-  private applyDeclareAndSelect(
-    seat: PlayerSeat,
-    declareType: DeclareType,
-    selectedCardIndex: 0 | 1,
-  ) {
+  private applyDeclare(seat: PlayerSeat, declareType: DeclareType) {
     const player = this.getGamePlayerState(seat);
     const privateState = this.getPrivateStateBySeat(seat);
     if (!player || !privateState || !this.gameState) {
       return;
     }
 
-    if (player.selectedCardLocked || privateState.selectedCardIndex !== null) {
+    if (player.declaredType) {
       return;
     }
 
     player.declaredType = declareType;
-    player.selectedCardLocked = true;
     player.status = PlayerRuntimeStatus.Declared;
 
     privateState.submittedDeclareType = declareType;
-    privateState.selectedCardIndex = selectedCardIndex;
 
     const roomPlayer = this.getPlayerBySeat(seat);
     if (roomPlayer) {
@@ -1019,8 +1082,8 @@ export class MatchRoom extends Room<MatchRoomState> {
       declareType,
     } satisfies ServerEventMap["server:game.player_declared"]);
 
-    if (this.gameState.players.every((item) => item.selectedCardLocked)) {
-      this.startBettingPhase();
+    if (this.gameState.players.every((item) => item.declaredType !== null)) {
+      this.startSelectPhase();
       return;
     }
 
@@ -1028,13 +1091,13 @@ export class MatchRoom extends Room<MatchRoomState> {
   }
 
   private autoResolveDeclareSelections() {
-    if (!this.gameState || this.gameState.phase !== RoundPhase.DeclareSelect) {
+    if (!this.gameState || this.gameState.phase !== RoundPhase.Declare) {
       return;
     }
 
     for (const player of this.gameState.players) {
       const privateState = this.getPrivateStateBySeat(player.seat);
-      if (!privateState || privateState.selectedCardIndex !== null) {
+      if (!privateState || player.declaredType !== null) {
         continue;
       }
 
@@ -1045,9 +1108,69 @@ export class MatchRoom extends Room<MatchRoomState> {
         : ([DeclareType.DoubleHigh, DeclareType.Mixed, DeclareType.DoubleLow].filter(
             (item) => item !== trueDeclareType,
           )[Math.floor(Math.random() * 2)] ?? trueDeclareType);
-      const selectedCardIndex = (Math.random() > 0.5 ? 1 : 0) as 0 | 1;
+      this.applyDeclare(player.seat, declareType);
+    }
+  }
 
-      this.applyDeclareAndSelect(player.seat, declareType, selectedCardIndex);
+  private startSelectPhase() {
+    if (!this.gameState) {
+      return;
+    }
+
+    this.clearPhaseCountdown();
+    this.gameState.phase = RoundPhase.Select;
+    this.gameState.countdown = 0;
+    this.broadcastRoomSnapshot();
+    this.broadcast("server:game.select_phase_started", {});
+    this.startPhaseCountdown(SELECT_CARD_TIMEOUT_SEC, () => {
+      this.autoResolveCardSelections();
+    });
+  }
+
+  private applySelectCard(seat: PlayerSeat, selectedCardIndex: 0 | 1) {
+    const player = this.getGamePlayerState(seat);
+    const privateState = this.getPrivateStateBySeat(seat);
+    if (!player || !privateState || !this.gameState) {
+      return;
+    }
+
+    if (player.selectedCardLocked || privateState.selectedCardIndex !== null) {
+      return;
+    }
+
+    player.selectedCardLocked = true;
+    privateState.selectedCardIndex = selectedCardIndex;
+
+    const roomPlayer = this.getPlayerBySeat(seat);
+    if (roomPlayer) {
+      this.sendPrivateState(roomPlayer.sessionId, privateState);
+    }
+
+    this.broadcast("server:game.player_selected", {
+      seat,
+    } satisfies ServerEventMap["server:game.player_selected"]);
+
+    if (this.gameState.players.every((item) => item.selectedCardLocked)) {
+      this.startBettingPhase();
+      return;
+    }
+
+    this.broadcastRoomSnapshot();
+  }
+
+  private autoResolveCardSelections() {
+    if (!this.gameState || this.gameState.phase !== RoundPhase.Select) {
+      return;
+    }
+
+    for (const player of this.gameState.players) {
+      const privateState = this.getPrivateStateBySeat(player.seat);
+      if (!privateState || privateState.selectedCardIndex !== null) {
+        continue;
+      }
+
+      const selectedCardIndex = (Math.random() > 0.5 ? 1 : 0) as 0 | 1;
+      this.applySelectCard(player.seat, selectedCardIndex);
     }
   }
 
@@ -1832,9 +1955,14 @@ export class MatchRoom extends Room<MatchRoomState> {
   private resumePausedFlow() {
     if (this.gameState) {
       switch (this.gameState.phase) {
-        case RoundPhase.DeclareSelect:
-          this.startPhaseCountdown(DECLARE_SELECT_TIMEOUT_SEC, () => {
+        case RoundPhase.Declare:
+          this.startPhaseCountdown(DECLARE_TIMEOUT_SEC, () => {
             this.autoResolveDeclareSelections();
+          });
+          return;
+        case RoundPhase.Select:
+          this.startPhaseCountdown(SELECT_CARD_TIMEOUT_SEC, () => {
+            this.autoResolveCardSelections();
           });
           return;
         case RoundPhase.Betting:

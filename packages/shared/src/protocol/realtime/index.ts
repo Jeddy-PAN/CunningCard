@@ -2,9 +2,11 @@ import type { DeclareType } from "../../enums/declare-type.js";
 import type { ErrorCode } from "../../enums/error-code.js";
 import type { PlayerSeat } from "../../enums/player-seat.js";
 import type {
+  DeclarePayload,
   DeclareAndSelectPayload,
   RaisePayload,
   RebuildHandPayload,
+  SelectCardPayload,
 } from "../../types/game/index.js";
 
 export type ClientEventMap = {
@@ -13,6 +15,8 @@ export type ClientEventMap = {
   "client:room.unready": {};
   "client:room.leave": {};
   "client:game.declare_and_select": DeclareAndSelectPayload;
+  "client:game.declare": DeclarePayload;
+  "client:game.select_card": SelectCardPayload;
   "client:game.check": {};
   "client:game.call": {};
   "client:game.raise": RaisePayload;
@@ -34,6 +38,8 @@ export type ServerEventMap = {
   "server:game.private_state": { privateState: import("../../types/game/index.js").GamePrivateState };
   "server:game.declare_phase_started": {};
   "server:game.player_declared": { seat: PlayerSeat; declareType: DeclareType };
+  "server:game.select_phase_started": {};
+  "server:game.player_selected": { seat: PlayerSeat };
   "server:game.betting_started": {};
   "server:game.action_applied": { playerId: string; action: string; amount?: number };
   "server:game.challenge_started": {};
