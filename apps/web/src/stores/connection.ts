@@ -16,6 +16,7 @@ import {
   normalizeRoomState,
   toRealtimeErrorMessage,
 } from "../services/realtime";
+import { useAudioStore } from "./audio";
 import { useGameStore } from "./game";
 import { useRoomStore } from "./room";
 
@@ -119,9 +120,13 @@ export const useConnectionStore = defineStore("connection", () => {
 
   function startRoomStartingCountdown(initialCountdown: number) {
     const roomStore = useRoomStore();
+    const audioStore = useAudioStore();
 
     clearRoomStartingCountdown();
     roomStore.setStartingCountdown(initialCountdown);
+    if (initialCountdown > 0) {
+      audioStore.playSfx("countdown_tick");
+    }
 
     let remainingSeconds = initialCountdown;
     roomStartingCountdownInterval = setInterval(() => {
@@ -134,6 +139,7 @@ export const useConnectionStore = defineStore("connection", () => {
       }
 
       roomStore.setStartingCountdown(remainingSeconds);
+      audioStore.playSfx("countdown_tick");
     }, 1000);
   }
 
@@ -275,6 +281,7 @@ export const useConnectionStore = defineStore("connection", () => {
   function bindRoom(nextRoom: Room, fromReconnect = false) {
     const roomStore = useRoomStore();
     const gameStore = useGameStore();
+    const audioStore = useAudioStore();
     let hasReceivedSnapshot = false;
     let trackedRoundNumber = 0;
     let roundStartChipsBySeat = new Map<PlayerSeat, number>();
@@ -429,6 +436,9 @@ export const useConnectionStore = defineStore("connection", () => {
           if (nextLocalGamePlayer) {
             const chipDelta = nextLocalGamePlayer.chips - startChips;
             const revealedChallenge = nextRoomState.game.revealedChallengeHand;
+            audioStore.playSfx(
+              chipDelta > 0 ? "round_win" : chipDelta < 0 ? "round_lose" : "round_draw",
+            );
             gameStore.setRoundResultNotice({
               title: chipDelta > 0 ? "本轮获胜" : chipDelta < 0 ? "本轮失利" : "本轮平局",
               chipDelta,
@@ -475,10 +485,12 @@ export const useConnectionStore = defineStore("connection", () => {
     });
 
     nextRoom.onMessage("server:game.round_started", () => {
+      audioStore.playSfx("card_deal");
       gameStore.pushLog("新回合已开始。");
     });
 
     nextRoom.onMessage("server:game.player_declared", (message) => {
+      audioStore.playSfx("declare");
       const seatLabel = formatSeatLabel(message.seat, roomStore.localSeat);
       const declareTypeLabel =
         message.declareType === "DOUBLE_HIGH"
@@ -499,6 +511,7 @@ export const useConnectionStore = defineStore("connection", () => {
     });
 
     nextRoom.onMessage("server:game.player_selected", (message) => {
+      audioStore.playSfx("card_lock");
       gameStore.pushLog(`${formatSeatLabel(message.seat, roomStore.localSeat)}已出牌。`);
       if (isOpponentSeat(message.seat, roomStore.localSeat)) {
         gameStore.setGameActionNotice("对方已选牌");
@@ -514,24 +527,28 @@ export const useConnectionStore = defineStore("connection", () => {
 
       switch (message.action) {
         case PlayerActionType.Check:
+          audioStore.playSfx("check");
           gameStore.pushLog(`${seatLabel}选择过牌。`);
           if (isOpponentSeat(message.playerId, roomStore.localSeat)) {
             gameStore.setGameActionNotice("对方过牌");
           }
           break;
         case PlayerActionType.Call:
+          audioStore.playSfx("chip_bet");
           gameStore.pushLog(`${seatLabel}选择跟注 ${message.amount ?? 0}。`);
           if (isOpponentSeat(message.playerId, roomStore.localSeat)) {
             gameStore.setGameActionNotice(`对方跟注 ${message.amount ?? 0}`);
           }
           break;
         case PlayerActionType.Raise:
+          audioStore.playSfx("chip_raise");
           gameStore.pushLog(`${seatLabel}选择加注 ${message.amount ?? 0}。`);
           if (isOpponentSeat(message.playerId, roomStore.localSeat)) {
             gameStore.setGameActionNotice(`对方加注 ${message.amount ?? 0}`);
           }
           break;
         case PlayerActionType.Fold:
+          audioStore.playSfx("fold");
           gameStore.pushLog(`${seatLabel}选择弃牌。`);
           if (isOpponentSeat(message.playerId, roomStore.localSeat)) {
             gameStore.setGameActionNotice("对方弃牌");
@@ -543,6 +560,7 @@ export const useConnectionStore = defineStore("connection", () => {
     });
 
     nextRoom.onMessage("server:game.challenge_started", () => {
+      audioStore.playSfx("challenge");
       gameStore.pushLog("质疑已发起，正在进行判定。");
     });
 
@@ -561,6 +579,7 @@ export const useConnectionStore = defineStore("connection", () => {
     });
 
     nextRoom.onMessage("server:game.reveal_started", () => {
+      audioStore.playSfx("card_reveal");
       gameStore.pushLog("双方进入比牌揭示。");
     });
 
@@ -569,6 +588,12 @@ export const useConnectionStore = defineStore("connection", () => {
     });
 
     nextRoom.onMessage("server:game.match_finished", () => {
+      const localSeat = roomStore.localSeat;
+      const localPlayer = gameStore.gameState?.players.find((player) => player.seat === localSeat);
+      const opponentPlayer = gameStore.gameState?.players.find((player) => player.seat !== localSeat);
+      if (localPlayer && opponentPlayer) {
+        audioStore.playSfx(localPlayer.chips > opponentPlayer.chips ? "match_win" : "match_lose");
+      }
       gameStore.pushLog("整局比赛已结束。");
     });
 

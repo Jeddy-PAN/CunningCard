@@ -17,11 +17,13 @@ import RegisterModalContent from "../features/auth/components/RegisterModalConte
 import RulesModalContent from "../features/rules/components/RulesModalContent.vue";
 import { buildRealtimeIdentity, normalizeRoomCode } from "../services/realtime";
 import { useAppStore } from "../stores/app";
+import { useAudioStore } from "../stores/audio";
 import { useAuthStore } from "../stores/auth";
 import { useConnectionStore } from "../stores/connection";
 
 const router = useRouter();
 const appStore = useAppStore();
+const audioStore = useAudioStore();
 const authStore = useAuthStore();
 const connectionStore = useConnectionStore();
 
@@ -39,7 +41,8 @@ const isAnyModalOpen = computed(
     appStore.isForgotPasswordModalOpen ||
     appStore.isChangePasswordModalOpen ||
     appStore.isRegisterModalOpen ||
-    appStore.isRulesModalOpen,
+    appStore.isRulesModalOpen ||
+    appStore.isAudioSettingsModalOpen,
 );
 
 const registerModalTitle = computed(() => (authStore.isGuest ? "升级游客账号" : "注册账号"));
@@ -252,6 +255,33 @@ onMounted(() => {
           >
             <img :src="iconSettings" alt="" />
             <span>规则</span>
+          </button>
+          <button
+            class="landing-page__icon-button landing-page__icon-button--ghost"
+            :class="{ 'landing-page__icon-button--muted': audioStore.isMuted }"
+            type="button"
+            @click="appStore.isAudioSettingsModalOpen = true"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" />
+              <path
+                v-if="!audioStore.isMuted"
+                d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+              />
+              <path
+                v-else
+                d="M16.5 9.5l5 5M21.5 9.5l-5 5"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+              />
+            </svg>
+            <span>音效</span>
           </button>
         </div>
       </header>
@@ -591,7 +621,13 @@ onMounted(() => {
   background: rgba(211, 178, 91, 0.08);
 }
 
-.landing-page__icon-button img {
+.landing-page__icon-button--muted {
+  color: rgba(242, 239, 232, 0.62);
+  border-color: rgba(242, 239, 232, 0.18);
+}
+
+.landing-page__icon-button img,
+.landing-page__icon-button svg {
   width: clamp(16px, 3vw, 20px);
   height: clamp(16px, 3vw, 20px);
   object-fit: contain;

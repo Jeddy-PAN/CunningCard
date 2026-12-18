@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import AppButton from "../../../components/base/AppButton.vue";
 import AppModal from "../../../components/base/AppModal.vue";
+import AudioSettingsPanel from "../../../components/audio/AudioSettingsPanel.vue";
 import GameCard from "../../../components/game/GameCard.vue";
 import type { GameLogEntry } from "../../../stores/game";
 import RulesModalContent from "../../rules/components/RulesModalContent.vue";
@@ -45,6 +46,7 @@ const emit = defineEmits<{
         关闭
       </button>
       <h2>设置</h2>
+      <AudioSettingsPanel />
       <div class="game-utility-modals__hub-actions">
         <AppButton label="规则" tone="secondary" @click="emit('openRules')" />
         <AppButton label="退出比赛" @click="emit('openQuit')" />

@@ -2,6 +2,7 @@ import { DeclareType, RoundPhase } from "@cunning-card/shared";
 import type { ComputedRef } from "vue";
 import type { Router } from "vue-router";
 
+import { useAudioStore } from "../../../stores/audio";
 import { useConnectionStore } from "../../../stores/connection";
 import { useGameStore } from "../../../stores/game";
 
@@ -14,6 +15,7 @@ type GamePageActionsOptions = {
 };
 
 export function useGamePageActions(options: GamePageActionsOptions) {
+  const audioStore = useAudioStore();
   const connectionStore = useConnectionStore();
   const gameStore = useGameStore();
 
@@ -26,6 +28,7 @@ export function useGamePageActions(options: GamePageActionsOptions) {
       return;
     }
 
+    audioStore.playSfx("card_select");
     gameStore.setDraftSelectedCardIndex(index);
   }
 
@@ -38,6 +41,7 @@ export function useGamePageActions(options: GamePageActionsOptions) {
       return;
     }
 
+    audioStore.playSfx("ui_click");
     gameStore.setDraftDeclareType(declareType);
   }
 
@@ -82,6 +86,7 @@ export function useGamePageActions(options: GamePageActionsOptions) {
       return;
     }
 
+    audioStore.playSfx("card_select");
     gameStore.toggleDraftRebuildSelectedIndex(index);
   }
 

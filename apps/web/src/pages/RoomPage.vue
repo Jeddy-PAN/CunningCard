@@ -9,12 +9,16 @@ import iconReady from "../assets/game/icons/icon_ready.svg";
 import iconUser from "../assets/game/icons/icon_user.svg";
 import loungeBgGold from "../assets/game/table/lounge_bg_gold.png";
 import { buildRealtimeIdentity, normalizeRoomCode } from "../services/realtime";
+import { useAppStore } from "../stores/app";
+import { useAudioStore } from "../stores/audio";
 import { useAuthStore } from "../stores/auth";
 import { useConnectionStore } from "../stores/connection";
 import { useRoomStore } from "../stores/room";
 
 const route = useRoute();
 const router = useRouter();
+const appStore = useAppStore();
+const audioStore = useAudioStore();
 const authStore = useAuthStore();
 const connectionStore = useConnectionStore();
 const roomStore = useRoomStore();
@@ -190,6 +194,33 @@ onMounted(() => {
   <main class="room-page" :style="{ '--room-bg': `url(${loungeBgGold})` }">
     <section v-if="roomStore.roomState" class="room-page__shell">
       <header class="room-page__header">
+        <button
+          class="room-page__audio-button"
+          :class="{ 'room-page__audio-button--muted': audioStore.isMuted }"
+          type="button"
+          @click="appStore.isAudioSettingsModalOpen = true"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" />
+            <path
+              v-if="!audioStore.isMuted"
+              d="M16 8.5a5 5 0 0 1 0 7"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+            />
+            <path
+              v-else
+              d="M16.5 9.5l5 5M21.5 9.5l-5 5"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+            />
+          </svg>
+          <span>音效</span>
+        </button>
         <p class="room-page__title">CUNNING CARD · 诡牌对局室</p>
         <button
           class="room-page__room-code"
@@ -330,9 +361,54 @@ onMounted(() => {
 }
 
 .room-page__header {
+  position: relative;
+  width: 100%;
   display: grid;
   justify-items: center;
   gap: clamp(8px, 2vh, 12px);
+}
+
+.room-page__audio-button {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(211, 178, 91, 0.32);
+  background: rgba(8, 18, 14, 0.84);
+  color: #efd998;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.room-page__audio-button--muted {
+  color: rgba(242, 239, 232, 0.62);
+  border-color: rgba(242, 239, 232, 0.18);
+}
+
+.room-page__audio-button svg {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 auto;
+}
+
+@media (max-width: 520px) {
+  .room-page__header {
+    padding-top: 38px;
+  }
+
+  .room-page__audio-button {
+    min-height: 30px;
+    padding: 0 10px;
+    font-size: 0.72rem;
+  }
 }
 
 .room-page__title,

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { MAX_CHALLENGE_COUNT, RoundPhase } from "@cunning-card/shared";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import cardBackPrimary from "../assets/game/cards/card_back_primary.png";
@@ -21,11 +21,13 @@ import {
   getAvatarText,
   useGamePageViewModel,
 } from "../features/game/composables/useGamePageViewModel";
+import { useAudioStore } from "../stores/audio";
 import { useGameStore } from "../stores/game";
 import { useRoomStore } from "../stores/room";
 
 const route = useRoute();
 const router = useRouter();
+const audioStore = useAudioStore();
 const gameStore = useGameStore();
 const roomStore = useRoomStore();
 
@@ -119,6 +121,12 @@ const {
   canPlaySelectedCard,
   canSubmitRebuild,
   isConnectionLocked,
+});
+
+watch(rawCountdown, (next, prev) => {
+  if (next >= 1 && next <= 5 && prev !== undefined && next < prev) {
+    audioStore.playSfx("countdown_tick");
+  }
 });
 
 const settlementChallengeReveal = computed(() => {
