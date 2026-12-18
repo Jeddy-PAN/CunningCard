@@ -52,6 +52,14 @@
 | **Phase 2** | **P1** | 核心玩法缺口、公开信息与规则文案对齐 | 4 | **是** | **已完成** | [phase-2-gameplay-rules.md](./phase-2-gameplay-rules.md) |
 | **Phase 3** | **P2** | 房间健壮性、并发边界与鉴权安全加固 | 5 | 否 | **已完成** | [phase-3-stability-security.md](./phase-3-stability-security.md) |
 | **Phase 4** | **P3** | 自动化测试、日志体验与工程化清理 | 4 | 否 | **已完成** | [phase-4-engineering-polish.md](./phase-4-engineering-polish.md) |
+| **Phase 5** | **UI/UX** | 前端黑金扑克牌桌 UI 重构与双端布局验收 | - | 否 | **已完成** | 见下方 Phase 5 交付摘要 |
+
+### Phase 5 交付摘要（黑金扑克牌桌 UI 重构）
+
+- **氛围与公共视觉统一**：使用 `lounge_bg_gold.png` 替换偏紫的旧桌面背景，统一更新 `LandingPage`、`RoomPage`、`GamePage` 与 `global.css` / `AppButton.vue` 的黑金 + 深墨绿 VIP 休闲厅风格。
+- **实体牌桌重构（`GamePage`）**：采用响应式 CSS 椭圆牌桌（深棕皮革边栏 + 金线内圈 + 墨绿绒面 + 中心水印），锁定 `100dvh` 无滚动；左侧陈列堆叠牌库与可点击公开弃牌堆，右侧展示对手行动提示气泡，避免与中央筹码区重叠。
+- **筹码与桌位组件化**：新增 3D 矢量筹码组件 `PokerChipStack.vue` 与桌位铭牌组件 `GameSeatBadge.vue`（展示先手标识、剩余质疑次数宝石与倒计时环）；加注操作采用横向滑动条浮层（支持 `1/2 底池`、`All-in`、`-`/`+` 微调与单行确认按钮）。
+- **双端实测验收**：已完成 `vue-tsc` + `vite build` 与桌面端（`1280x800`）、移动端（`390x844`）联机浏览器视觉与交互验收。
 
 ---
 

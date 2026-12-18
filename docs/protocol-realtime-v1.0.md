@@ -35,6 +35,9 @@ V1.0 实时协议遵循以下原则：
    1. 客户端上行事件统一使用 `client:*`
    2. 服务端下发事件统一使用 `server:*`
 
+6. 连接鉴权不可伪造
+   Colyseus `MatchRoom.onAuth` 必须校验签名的会话 JWT（从 `cc_auth` Cookie 或查询参数 `_authToken` 读取），并忽略客户端在 `JoinOptions` 中自行携带的 `authId` / `displayName` / `identityType`。
+
 ---
 
 ## 二、房间阶段协议
@@ -71,7 +74,29 @@ V1.0 实时协议遵循以下原则：
 {}
 ```
 
+#### 4. `client:room.sync`
+
+主动请求重新下发一次当前房间快照（及自己私有状态）。
+
+载荷：
+
+```json
+{}
+```
+
 ### 服务端下发事件
+
+#### 0. `server:room.snapshot`
+
+下发当前权威房间与公开对局状态快照。
+
+载荷：
+
+```json
+{
+  "room": { "...RoomState" }
+}
+```
 
 #### 1. `server:room.joined`
 
@@ -111,13 +136,27 @@ V1.0 实时协议遵循以下原则：
 
 ### 客户端上行事件
 
-#### 1. `client:game.declare_and_select`
+#### 1. `client:game.declare` / `client:game.select_card`（及兼容 `client:game.declare_and_select`）
 
-表示提交当前回合的宣称与选牌。
+当前实际对局将宣称与选牌拆分为顺序推进的两个阶段：先发送 `client:game.declare` 提交宣称，双方确认后进入选牌阶段再发送 `client:game.select_card`；`client:game.declare_and_select` 仍保留作为协议兼容。
 
-V1.0 中，宣称和选牌合并为一个提交事件。
+`client:game.declare` 载荷：
 
-载荷：
+```json
+{
+  "declareType": "DOUBLE_HIGH"
+}
+```
+
+`client:game.select_card` 载荷：
+
+```json
+{
+  "selectedCardIndex": 0
+}
+```
+
+`client:game.declare_and_select` 载荷：
 
 ```json
 {
@@ -144,7 +183,7 @@ V1.0 中，宣称和选牌合并为一个提交事件。
 
 #### 3. `client:game.call`
 
-表示跟注。
+表示跟注补齐差额。补齐后服务端直接进入开牌比较阶段（若一方筹码不足全下，会自动退还多余未匹配下注）。
 
 载荷：
 
@@ -154,7 +193,7 @@ V1.0 中，宣称和选牌合并为一个提交事件。
 
 #### 4. `client:game.raise`
 
-表示加注。
+表示加注。当前最小加注额为 `MIN_RAISE_AMOUNT = 1`，且服务端强制校验不超过双方有效剩余筹码上限 `min(己方剩余筹码 - 跟注差额, 对手剩余筹码)`。
 
 载荷：
 
@@ -184,7 +223,19 @@ V1.0 中，宣称和选牌合并为一个提交事件。
 {}
 ```
 
-#### 7. `client:game.rematch`
+#### 7. `client:game.rebuild_hand`
+
+质疑失败后，被质疑方在下一回合初从 4 张候选手牌中选择保留的 2 张索引。
+
+载荷：
+
+```json
+{
+  "selectedIndexes": [0, 1]
+}
+```
+
+#### 8. `client:game.rematch`
 
 表示整局结束后请求再来一局。
 
@@ -194,7 +245,7 @@ V1.0 中，宣称和选牌合并为一个提交事件。
 {}
 ```
 
-#### 8. `client:game.cancel_rematch`
+#### 9. `client:game.cancel_rematch`
 
 表示取消再来一局意愿。
 
@@ -210,21 +261,33 @@ V1.0 中，宣称和选牌合并为一个提交事件。
 
 表示新回合开始。
 
-#### 2. `server:game.declare_phase_started`
+#### 2. `server:game.private_state`
 
-表示进入宣称与选牌阶段。
+向当前连接玩家单独下发其私有手牌、已提交宣称、已选出牌索引及手牌重构待选信息。
 
-#### 3. `server:game.player_declared`
+#### 3. `server:game.declare_phase_started`
 
-表示某位玩家已完成宣称与选牌。
+表示进入宣称阶段。
+
+#### 4. `server:game.player_declared`
+
+表示某位玩家已完成宣称。
 
 该事件可以暴露宣称类型，但不能暴露对方手牌内容。
 
-#### 4. `server:game.betting_started`
+#### 5. `server:game.select_phase_started`
+
+表示进入选牌阶段。
+
+#### 6. `server:game.player_selected`
+
+表示某位玩家已完成暗选牌并锁定。
+
+#### 7. `server:game.betting_started`
 
 表示进入下注阶段。
 
-#### 5. `server:game.action_applied`
+#### 8. `server:game.action_applied`
 
 表示某个下注动作已被服务端接受并生效。
 
@@ -238,41 +301,44 @@ V1.0 中，宣称和选牌合并为一个提交事件。
 }
 ```
 
-#### 6. `server:game.challenge_started`
+#### 9. `server:game.challenge_started`
 
 表示进入质疑结算阶段。
 
-#### 7. `server:game.challenge_result`
+#### 10. `server:game.challenge_result`
 
-表示质疑结果已经产生。
+表示质疑结果已经产生，并附带被质疑方亮出的实际手牌与宣称对比。
 
 示例载荷：
 
 ```json
 {
   "result": "SUCCESS",
-  "challengerId": "xxx",
-  "targetId": "xxx"
+  "challengerId": "A",
+  "targetId": "B",
+  "declaredType": "DOUBLE_HIGH",
+  "actualDeclareType": "MIXED",
+  "revealedHandCards": ["AH", "3C"]
 }
 ```
 
-#### 8. `server:game.reveal_started`
+#### 11. `server:game.reveal_started`
 
 表示进入开牌比较阶段。
 
-#### 9. `server:game.round_settled`
+#### 12. `server:game.round_settled`
 
 表示本回合已结算。
 
-#### 10. `server:game.match_finished`
+#### 13. `server:game.match_finished`
 
 表示整局已结束。
 
-#### 11. `server:game.rematch_waiting`
+#### 14. `server:game.rematch_waiting`
 
 表示当前玩家已申请再来一局，正在等待对方确认。
 
-#### 12. `server:game.rematch_confirmed`
+#### 15. `server:game.rematch_confirmed`
 
 表示双方确认，再来一局成立。
 
@@ -299,10 +365,11 @@ type RoomState = {
 
 ### 玩家状态
 
-建议结构：
+实际结构：
 
 ```ts
 type PlayerState = {
+  sessionId: string
   seat: "A" | "B"
   identityType: "REGISTERED" | "GUEST"
   displayName: string
@@ -313,14 +380,30 @@ type PlayerState = {
 
 ### 对局状态
 
-建议结构：
+实际结构：
 
 ```ts
+type RevealedSelectedCards = {
+  A: string | null
+  B: string | null
+}
+
+type RevealedChallengeHand = {
+  challengerSeat: "A" | "B"
+  targetSeat: "A" | "B"
+  declaredType: "DOUBLE_HIGH" | "MIXED" | "DOUBLE_LOW"
+  actualDeclareType: "DOUBLE_HIGH" | "MIXED" | "DOUBLE_LOW"
+  handCards: string[]
+  isSuccess: boolean
+}
+
 type GameState = {
   matchId: string
   roundNumber: number
   phase:
     | "DEALING"
+    | "DECLARE"
+    | "SELECT"
     | "DECLARE_SELECT"
     | "BETTING"
     | "CHALLENGE_RESOLVING"
@@ -332,8 +415,20 @@ type GameState = {
   pot: number
   countdown: number
   discardCount: number
+  discardCards: string[]
   players: InGamePlayerState[]
+  revealedSelectedCards: RevealedSelectedCards
+  revealedChallengeHand: RevealedChallengeHand | null
   lastResolution: LastResolution | null
+}
+
+type GamePrivateState = {
+  handCards: string[]
+  submittedDeclareType: "DOUBLE_HIGH" | "MIXED" | "DOUBLE_LOW" | null
+  selectedCardIndex: 0 | 1 | null
+  rebuildSelectableCards: string[]
+  rebuildKeepCount: number
+  isAwaitingHandRebuild: boolean
 }
 ```
 
@@ -481,12 +576,12 @@ V1.0 建议统一使用以下动作语义：
 
 ## 九、已确认的协议结论
 
-1. 宣称与选牌合并为一个提交事件。
-2. 房间与对局主要依赖状态同步，事件只做辅助提示。
+1. 宣称与选牌采用顺序分步事件（`client:game.declare` + `client:game.select_card`），同时兼容 `client:game.declare_and_select`；涉及私有信息通过 `server:game.private_state` 下发，公开弃牌堆 `discardCards` 与质疑亮牌 `revealedChallengeHand` 通过房间快照同步。
+2. 房间与对局主要依赖权威快照 `server:room.snapshot` 同步，事件只做辅助提示。
 3. 保留独立的 `server:error` 通道。
-4. 再来一局作为独立协议事件处理。
-5. 客户端不允许上传结算结果类数据。
-6. 对局日志主要由前端根据 `state + event` 生成。
+4. Colyseus `MatchRoom.onAuth` 强校验签名 JWT（`cc_auth` Cookie 或 `_authToken`），拒绝客户端伪造身份参数；加注额受 `MIN_RAISE_AMOUNT = 1` 与双方有效剩余筹码上限约束，跟注（`client:game.call`）直接进入比牌揭示。
+5. 再来一局作为独立协议事件处理，且双方各自断线由独立计时器隔离。
+6. 客户端不允许上传结算结果类数据；对局日志主要由前端根据 `state + event` 生成。
 
 ---
 

@@ -174,31 +174,31 @@ V1.0 主页面建议只保留：
 
 ### GamePage 区块
 
-对局页建议包含以下区块：
+对局页当前包含以下区块：
 
 1. `GameTopBar`
-   房间号、设置入口、对局入口
+   房间号与回合徽标、设置入口、对局入口
 
-2. `StatusToast`
-   重连、断线、错误等顶部轻提示
+2. `StatusToast` & `ActionToast`
+   顶部断线/重连状态轻提示，以及牌桌右侧对手动作短提示
 
-3. `OpponentZone`
-   对手昵称、筹码、已选牌预览、宣称标签
+3. `DeckAndDiscardDock`
+   牌桌左侧实体牌库堆叠与可点击公开弃牌堆预览位
 
-4. `TableCenterPanel`
-   倒计时、阶段、关键提示、双方下注、奖池
+4. `OpponentZone`（含 `GameSeatBadge`）
+   对手暗手牌扇形缩略、头像昵称、先手标识、剩余筹码、质疑宝石、已选牌预览与宣称标签
 
-5. `SelfZone`
-   自己已选牌、宣称、手牌、头像昵称和筹码
+5. `GameTableCenter`（含 `PokerChipStack`）
+   双方下注筹码行、3D 矢量筹码底池、阶段提示与倒计时胶囊
 
-6. `ActionPanel`
-   宣称、选牌、下注、质疑和固定金额按钮
+6. `SelfZone`（含 `GameHandRow` & `GameSeatBadge`）
+   自己已选牌、宣称、居中交互手牌与自己席位铭牌
 
-7. `GameUtilityModals`
-   设置、规则、对局记录、弃牌堆、退出比赛
+7. `GameActionPanel`
+   宣称、选牌、重构选牌、5 键下注控制栏与可展开横向加注滑动条浮层
 
-8. `SettlementOverlay`
-   回合结算或整局结算浮层
+8. `GameUtilityModals` & `GameRoundResultModal` & `GameSettlementModal`
+   设置/规则/对局记录/弃牌堆/退赛确认弹窗、回合结算简报浮层与整局结算弹层
 
 ---
 
@@ -240,28 +240,28 @@ V1.0 中，对局记录和弃牌堆优先以弹窗方式承载。
 2. `RoomPage`
 3. `GamePage`
 
-### 2. 业务区块组件
+### 2. 业务区块组件（`features/game/components/` 等）
 
-例如：
+当前对局核心业务组件：
 
-1. `LandingTopBar`
-2. `JoinRoomModal`
-3. `RoomPlayersPanel`
-4. `GameTopBar`
-5. `GameTableCenter`
-6. `GameActionPanel`
-7. `GameUtilityModals`
-8. `SettlementOverlay`
+1. `GameTopBar`
+2. `GameSeatBadge`（桌位铭牌，整合头像、昵称、先手、筹码、质疑次数宝石与倒计时）
+3. `GameTableCenter`（中央底池与双方下注区）
+4. `GameHandRow`（手牌展示与选牌/重构交互）
+5. `GameActionPanel`（阶段主控栏与横向加注滑动条浮层）
+6. `GameRoundResultModal`（回合结算与质疑亮牌展示）
+7. `GameUtilityModals`（设置、规则、对局记录、公开弃牌堆、退赛确认）
+8. `GameSettlementModal`（整局结束、筹码对比与再来一局入口）
 
-### 3. 基础通用组件
+> 注：早期过渡组件 `GameActionButton.vue`、`PlayerSeatPanel.vue` 与 `GamePlayerCard.vue` 已在工程清理与 UI 重构阶段移除，统一由 `AppButton.vue` 与 `GameSeatBadge.vue` 替代。
 
-例如：
+### 3. 基础与领域通用组件（`components/`）
 
 1. `AppButton`
 2. `AppInput`
-3. `Modal`
-4. `StatusBadge`
-5. `Countdown`
+3. `AppModal`
+4. `GameCard`
+5. `PokerChipStack`（3D 矢量 SVG 筹码堆）
 
 ---
 

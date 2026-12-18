@@ -88,6 +88,7 @@ apps/web/src/assets/game/
 ```text
 apps/web/src/assets/game/
   table/
+    lounge_bg_gold.png
     table_bg_main.webp
     table_edge_frame.webp
     table_center_glow.webp
@@ -370,34 +371,20 @@ apps/web/src/assets/game/
 
 ### 7.1 首页
 
-可直接使用：
-
-1. `landing_bg.webp`
-2. `icon_matchmaking.svg`
-3. 后续 logo / wordmark
+当前直接使用黑金休闲厅氛围底图 `lounge_bg_gold.png` 搭配 CSS 渐变与玻璃拟态卡片（历史规划中的 `landing_bg.webp` 可按需继续扩展）。
 
 ### 7.2 房间页
 
-可直接使用：
-
-1. `room_bg.webp`
-2. `icon_matchmaking.svg`
-3. `icon_ready.svg`
-4. `icon_cancel_ready.svg`
-5. `icon_connected.svg`
-6. `icon_disconnected.svg`
+当前同样复用黑金休闲厅氛围底图 `lounge_bg_gold.png` 与双席位铭牌风格（后续也可替换为专属 `room_bg.webp`）。
 
 ### 7.3 对局页
 
-可直接使用：
+当前实际使用与可继续补充的资源：
 
-1. `table_bg_main.webp`
-2. 卡牌资源
-3. 筹码资源
-4. 宣称类型图标
-5. 动作图标
-6. 奖池 / 弃牌堆图标
-7. 结算横幅
+1. 背景与牌桌：`lounge_bg_gold.png` 作为黑金休闲厅外围背景（替代早期偏紫的 `table_bg_main.webp`），牌桌绒面与皮革金边由 CSS 响应式椭圆牌桌绘制
+2. 卡牌资源：`card_back_primary.png`、`card_frame_front*.png`、4 张花色 SVG 与 13 张点数字形 SVG 现已接入
+3. 筹码表现：当前由 3D 矢量 SVG 组件 `PokerChipStack.vue` 动态渲染，后续若替换手绘位图可接入 `chips/` 目录资源
+4. 宣称与动作图标、奖池 / 弃牌堆图标、结算横幅可按第二批清单逐步替换 SVG/PNG 细节
 
 ---
 

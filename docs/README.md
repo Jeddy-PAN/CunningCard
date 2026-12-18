@@ -26,8 +26,12 @@
    `packages/shared` 结构与共享类型定义。
 11. [frontend-engineering-v1.0.md](./frontend-engineering-v1.0.md)
    Vue、Pixi、性能、适配与工程约束。
-12. [art-assets-spec-v1.0.md](./art-assets-spec-v1.0.md)
+12. [game-page-layout-v1.0.md](./game-page-layout-v1.0.md)
+   `GamePage` 单屏牌桌布局规范与实际对齐说明。
+13. [art-assets-spec-v1.0.md](./art-assets-spec-v1.0.md)
    美术资源命名规范、尺寸规范、目录模板与分批准备清单。
+14. [fix-plan/README.md](./fix-plan/README.md)
+   问题修复、规则对齐、安全加固与 UI 重构阶段记录。
 
 ## 建议阅读顺序
 
@@ -37,5 +41,7 @@
 4. 实时协议
 5. 前端结构
 6. UI 系统
-7. 前端工程规范
-8. 美术资源规范
+7. 对局页布局蓝图
+8. 前端工程规范
+9. 美术资源规范
+10. 分阶段修复与重构记录（`fix-plan`）

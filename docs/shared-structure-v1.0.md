@@ -66,19 +66,25 @@ packages/shared/src/
 
 ### `constants/game.ts`
 
-建议包含：
+实际导出常量：
 
 1. `INITIAL_CHIPS = 1000`
 2. `ANTE_AMOUNT = 1`
 3. `DECLARE_SELECT_TIMEOUT_SEC = 15`
-4. `RECONNECT_TIMEOUT_SEC = 30`
-5. `MAX_CHALLENGE_COUNT = 2`
-6. `FIXED_BET_OPTIONS = [1, 5, 10, 50]`
+4. `DECLARE_TIMEOUT_SEC = 15`
+5. `SELECT_CARD_TIMEOUT_SEC = 15`
+6. `BETTING_ACTION_TIMEOUT_SEC = 15`
+7. `REBUILD_HAND_TIMEOUT_SEC = 15`
+8. `RECONNECT_TIMEOUT_SEC = 30`
+9. `ROOM_RECONNECT_TIMEOUT_SEC = 8`
+10. `MAX_CHALLENGE_COUNT = 2`
+11. `MIN_RAISE_AMOUNT = 1`
+12. `FIXED_BET_OPTIONS = [1, 10, 50]`（`@deprecated`，已被横向自由滑动条加注取代）
 
 ### 常量结论
 
-1. 固定下注额在 V1.0 中先只包含 `1 / 5 / 10 / 50`
-2. `all-in` 不作为普通金额常量放入 `FIXED_BET_OPTIONS`
+1. 自由滑动条加注以 `MIN_RAISE_AMOUNT = 1` 为底限，上限由服务端和前端按双方有效剩余筹码动态计算
+2. `All-in` 作为滑动条快捷预设提供，不作为固定常量数组项
 
 ### `constants/identity.ts`
 
@@ -113,6 +119,8 @@ FINISHED
 
 ```ts
 DEALING
+DECLARE
+SELECT
 DECLARE_SELECT
 BETTING
 CHALLENGE_RESOLVING
@@ -268,6 +276,7 @@ type UserGameStats = {
 
 ```ts
 type RoomPlayer = {
+  sessionId: string
   seat: PlayerSeat
   identityType: IdentityType
   displayName: string
@@ -326,6 +335,28 @@ type LastResolution = {
 }
 ```
 
+#### `RevealedSelectedCards`
+
+```ts
+type RevealedSelectedCards = {
+  A: string | null
+  B: string | null
+}
+```
+
+#### `RevealedChallengeHand`
+
+```ts
+type RevealedChallengeHand = {
+  challengerSeat: PlayerSeat
+  targetSeat: PlayerSeat
+  declaredType: DeclareType
+  actualDeclareType: DeclareType
+  handCards: string[]
+  isSuccess: boolean
+}
+```
+
 #### `GameState`
 
 ```ts
@@ -338,25 +369,53 @@ type GameState = {
   pot: number
   countdown: number
   discardCount: number
+  discardCards: string[]
   players: InGamePlayerState[]
+  revealedSelectedCards: RevealedSelectedCards
+  revealedChallengeHand: RevealedChallengeHand | null
   lastResolution: LastResolution | null
 }
 ```
 
-#### `DeclareAndSelectPayload`
+#### `GamePrivateState`
 
 ```ts
+type GamePrivateState = {
+  handCards: string[]
+  submittedDeclareType: DeclareType | null
+  selectedCardIndex: 0 | 1 | null
+  rebuildSelectableCards: string[]
+  rebuildKeepCount: number
+  isAwaitingHandRebuild: boolean
+}
+```
+
+#### `DeclarePayload` / `SelectCardPayload` / `DeclareAndSelectPayload`
+
+```ts
+type DeclarePayload = {
+  declareType: DeclareType
+}
+
+type SelectCardPayload = {
+  selectedCardIndex: 0 | 1
+}
+
 type DeclareAndSelectPayload = {
   declareType: DeclareType
   selectedCardIndex: 0 | 1
 }
 ```
 
-#### `RaisePayload`
+#### `RaisePayload` / `RebuildHandPayload`
 
 ```ts
 type RaisePayload = {
   amount: number
+}
+
+type RebuildHandPayload = {
+  selectedIndexes: number[]
 }
 ```
 
@@ -403,15 +462,19 @@ type MatchRecordSummary = {
 
 ```ts
 type ClientEventMap = {
+  "client:room.sync": {}
   "client:room.ready": {}
   "client:room.unready": {}
   "client:room.leave": {}
   "client:game.declare_and_select": DeclareAndSelectPayload
+  "client:game.declare": DeclarePayload
+  "client:game.select_card": SelectCardPayload
   "client:game.check": {}
   "client:game.call": {}
   "client:game.raise": RaisePayload
   "client:game.fold": {}
   "client:game.challenge": {}
+  "client:game.rebuild_hand": RebuildHandPayload
   "client:game.rematch": {}
   "client:game.cancel_rematch": {}
 }
@@ -421,18 +484,29 @@ type ClientEventMap = {
 
 ```ts
 type ServerEventMap = {
-  "server:room.joined": {}
-  "server:room.player_joined": {}
-  "server:room.player_left": {}
-  "server:room.ready_changed": {}
+  "server:room.joined": { roomCode: string; seat: PlayerSeat }
+  "server:room.snapshot": { room: RoomState }
+  "server:room.player_joined": { seat: PlayerSeat; displayName: string }
+  "server:room.player_left": { seat: PlayerSeat; displayName: string }
+  "server:room.ready_changed": { seat: PlayerSeat; isReady: boolean }
   "server:room.starting": { countdown: number }
   "server:game.round_started": {}
+  "server:game.private_state": { privateState: GamePrivateState }
   "server:game.declare_phase_started": {}
   "server:game.player_declared": { seat: PlayerSeat; declareType: DeclareType }
+  "server:game.select_phase_started": {}
+  "server:game.player_selected": { seat: PlayerSeat }
   "server:game.betting_started": {}
   "server:game.action_applied": { playerId: string; action: string; amount?: number }
   "server:game.challenge_started": {}
-  "server:game.challenge_result": { result: "SUCCESS" | "FAIL"; challengerId: string; targetId: string }
+  "server:game.challenge_result": {
+    result: "SUCCESS" | "FAIL"
+    challengerId: string
+    targetId: string
+    declaredType: DeclareType
+    actualDeclareType: DeclareType
+    revealedHandCards: string[]
+  }
   "server:game.reveal_started": {}
   "server:game.round_settled": {}
   "server:game.match_finished": {}
