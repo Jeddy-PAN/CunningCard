@@ -329,16 +329,11 @@ docker ps
 docker logs --tail 50 cunningcard-postgres
 ```
 
-检查 HTTP 健康接口：
+检查 HTTP 健康与数据库就绪探针：
 
 ```bash
 curl http://localhost:2567/api/v1/health
-```
-
-运行服务端自动化单元测试（基于 `node:test` + `tsx`，位于 `apps/server/test/*.test.ts`）：
-
-```bash
-pnpm test
+curl http://localhost:2567/api/v1/ready
 ```
 
 期望返回：
@@ -351,6 +346,16 @@ pnpm test
   }
 }
 ```
+
+`/api/v1/ready` 正常时返回 `{ "status": "ready", "database": "ok" }`（数据库不可达时返回 HTTP `503`）。
+
+运行服务端自动化单元测试（基于 `node:test` + `tsx`，位于 `apps/server/test/*.test.ts`，已与本地 Prisma 解耦，共 20 项用例）：
+
+```bash
+pnpm test
+```
+
+仓库根目录已接入 [ci.yml](./.github/workflows/ci.yml)，在 `main` / `dev` 分支推送或发起 PR 时自动执行 `shared build → prisma:generate → server build & test → web build`。
 
 检查后端 TypeScript 构建：
 

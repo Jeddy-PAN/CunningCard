@@ -4,6 +4,7 @@ import express, { type NextFunction, type Request, type Response } from "express
 
 import { env } from "../config/env.js";
 import { authRouter } from "../modules/auth/auth.router.js";
+import { prisma } from "../services/prisma.js";
 
 export function createApp() {
   const app = express();
@@ -24,6 +25,27 @@ export function createApp() {
         status: "ok",
       },
     });
+  });
+
+  app.get("/api/v1/ready", async (_request, response) => {
+    try {
+      await prisma.$queryRaw`SELECT 1`;
+      response.json({
+        success: true,
+        data: {
+          status: "ready",
+          database: "ok",
+        },
+      });
+    } catch {
+      response.status(503).json({
+        success: false,
+        error: {
+          code: "SERVICE_UNAVAILABLE",
+          message: "数据库连接不可用",
+        },
+      });
+    }
   });
 
   app.use("/api/v1/auth", authRouter);

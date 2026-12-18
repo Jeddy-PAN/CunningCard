@@ -10,6 +10,7 @@ import cardBackPrimary from "../assets/game/cards/card_back_primary.png";
 import loungeBgGold from "../assets/game/table/lounge_bg_gold.png";
 import iconSettings from "../assets/game/icons/icon_settings.svg";
 import iconUser from "../assets/game/icons/icon_user.svg";
+import AccountInfoModal from "../features/auth/components/AccountInfoModal.vue";
 import ChangePasswordModalContent from "../features/auth/components/ChangePasswordModalContent.vue";
 import ForgotPasswordModalContent from "../features/auth/components/ForgotPasswordModalContent.vue";
 import LoginModalContent from "../features/auth/components/LoginModalContent.vue";
@@ -371,71 +372,18 @@ onMounted(() => {
       </ModalPageShell>
     </AppModal>
 
-    <AppModal
+    <AccountInfoModal
       :open="isAccountModalOpen"
-      :show-close-button="false"
-      content-align="center"
+      :account-name="accountNameDisplay"
+      :nickname="accountDisplayName"
+      :total-matches="totalMatchesDisplay"
+      :wins="winsDisplay"
+      :error-message="accountModalMessage"
+      :is-submitting="authStore.isSubmitting"
       @close="isAccountModalOpen = false"
-    >
-      <div class="landing-page__account-modal">
-        <div class="landing-page__account-head">
-          <p class="landing-page__account-eyebrow">CunningCard</p>
-          <div class="landing-page__account-title-row">
-            <p class="landing-page__account-title">账号信息</p>
-            <button
-              class="landing-page__account-close"
-              type="button"
-              @click="isAccountModalOpen = false"
-            >
-              关闭
-            </button>
-          </div>
-          <p class="landing-page__account-subtitle">当前正式账号资料与对局统计</p>
-        </div>
-
-        <div class="landing-page__account-grid">
-          <article class="landing-page__account-stat">
-            <span>账号名</span>
-            <strong>{{ accountNameDisplay }}</strong>
-          </article>
-          <article class="landing-page__account-stat">
-            <span>昵称</span>
-            <strong>{{ accountDisplayName }}</strong>
-          </article>
-          <article class="landing-page__account-stat">
-            <span>对局数</span>
-            <strong>{{ totalMatchesDisplay }}</strong>
-          </article>
-          <article class="landing-page__account-stat">
-            <span>胜局数</span>
-            <strong>{{ winsDisplay }}</strong>
-          </article>
-        </div>
-
-        <p v-if="accountModalMessage" class="landing-page__account-feedback">
-          {{ accountModalMessage }}
-        </p>
-
-        <div class="landing-page__account-actions">
-          <button
-            class="landing-page__account-link"
-            type="button"
-            :disabled="authStore.isSubmitting"
-            @click="openChangePasswordFromAccountModal"
-          >
-            修改密码
-          </button>
-          <button
-            class="landing-page__account-link landing-page__account-link--danger"
-            type="button"
-            :disabled="authStore.isSubmitting"
-            @click="handleLogout"
-          >
-            {{ authStore.isSubmitting ? "退出中..." : "退出登录" }}
-          </button>
-        </div>
-      </div>
-    </AppModal>
+      @change-password="openChangePasswordFromAccountModal"
+      @logout="handleLogout"
+    />
 
     <AppModal
       :open="appStore.isRegisterModalOpen"
@@ -799,128 +747,6 @@ onMounted(() => {
   gap: 14px;
 }
 
-.landing-page__account-modal {
-  width: min(100%, 440px);
-  display: grid;
-  gap: 16px;
-  padding: 22px 20px 18px;
-  border-radius: 20px;
-  background: rgba(10, 21, 18, 0.97);
-  border: 1px solid rgba(211, 178, 91, 0.2);
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.34);
-}
-
-.landing-page__account-head {
-  display: grid;
-  gap: 6px;
-}
-
-.landing-page__account-title-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.landing-page__account-eyebrow,
-.landing-page__account-title,
-.landing-page__account-subtitle {
-  margin: 0;
-}
-
-.landing-page__account-eyebrow {
-  color: #d3b25b;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  font-size: 0.78rem;
-}
-
-.landing-page__account-title {
-  color: #f2efe8;
-  font-size: 1.4rem;
-  font-weight: 700;
-}
-
-.landing-page__account-close {
-  flex: 0 0 auto;
-  min-height: 32px;
-  padding: 0 12px;
-  border: 1px solid rgba(211, 178, 91, 0.24);
-  border-radius: 999px;
-  background: rgba(10, 21, 18, 0.88);
-  color: rgba(242, 239, 232, 0.9);
-  font-size: 0.78rem;
-  line-height: 1;
-  backdrop-filter: blur(8px);
-  cursor: pointer;
-}
-
-.landing-page__account-subtitle {
-  color: rgba(242, 239, 232, 0.68);
-  font-size: 0.8rem;
-}
-
-.landing-page__account-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.landing-page__account-stat {
-  display: grid;
-  gap: 6px;
-  padding: 12px;
-  border-radius: 14px;
-  background: rgba(242, 239, 232, 0.04);
-  border: 1px solid rgba(211, 178, 91, 0.08);
-}
-
-.landing-page__account-stat span {
-  color: rgba(242, 239, 232, 0.66);
-  font-size: 0.72rem;
-}
-
-.landing-page__account-stat strong {
-  color: #f3d88d;
-  font-size: 1rem;
-  line-height: 1.2;
-  word-break: break-word;
-}
-
-.landing-page__account-feedback {
-  margin: 0;
-  padding: 12px 14px;
-  border: 1px solid rgba(209, 97, 70, 0.36);
-  border-radius: 14px;
-  color: #ffd4c7;
-  background: rgba(117, 36, 22, 0.32);
-}
-
-.landing-page__account-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 14px;
-}
-
-.landing-page__account-link {
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: #f3d88d;
-  font-size: 0.86rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.landing-page__account-link--danger {
-  color: #f3d88d;
-}
-
-.landing-page__account-link:disabled {
-  opacity: 0.56;
-  cursor: not-allowed;
-}
-
 .landing-page--dimmed .landing-page__backdrop::before {
   content: "";
   position: absolute;
@@ -943,28 +769,4 @@ onMounted(() => {
   }
 }
 
-@media (max-width: 767px) {
-  .landing-page__account-modal {
-    padding: 18px 16px 16px;
-    border-radius: 16px;
-  }
-
-  .landing-page__account-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .landing-page__account-actions {
-    justify-content: space-between;
-  }
-
-  .landing-page__account-title-row {
-    align-items: flex-start;
-  }
-
-  .landing-page__account-close {
-    min-height: 30px;
-    padding-inline: 10px;
-    font-size: 0.72rem;
-  }
-}
 </style>

@@ -242,16 +242,19 @@ V1.0 中，对局记录和弃牌堆优先以弹窗方式承载。
 
 ### 2. 业务区块组件（`features/game/components/` 等）
 
-当前对局核心业务组件：
+当前对局与账号核心业务组件：
 
 1. `GameTopBar`
 2. `GameSeatBadge`（桌位铭牌，整合头像、昵称、先手、筹码、质疑次数宝石与倒计时）
-3. `GameTableCenter`（中央底池与双方下注区）
-4. `GameHandRow`（手牌展示与选牌/重构交互）
-5. `GameActionPanel`（阶段主控栏与横向加注滑动条浮层）
-6. `GameRoundResultModal`（回合结算与质疑亮牌展示）
-7. `GameUtilityModals`（设置、规则、对局记录、公开弃牌堆、退赛确认）
-8. `GameSettlementModal`（整局结束、筹码对比与再来一局入口）
+3. `GameDeckDock`（牌桌左侧物理牌库堆叠与可点击公开弃牌堆预览位）
+4. `GameTableCenter`（中央底池与双方下注区）
+5. `GameHandRow`（手牌展示与选牌/重构交互）
+6. `GameActionPanel`（阶段主控栏与横向加注滑动条浮层）
+7. `GameRoundResultModal`（回合结算与质疑亮牌展示）
+8. `GameUtilityModals`（设置含内嵌声音面板、规则、对局记录、公开弃牌堆、退赛确认）
+9. `GameSettlementModal`（整局结束、筹码对比与再来一局入口）
+10. `AccountInfoModal`（首页正式账号资料、对局统计与退出登录弹窗）
+11. `AudioSettingsPanel` / `AudioSettingsModal`（三端通用的声音开关、BGM/SFX 音量滑块与试听组件）
 
 > 注：早期过渡组件 `GameActionButton.vue`、`PlayerSeatPanel.vue` 与 `GamePlayerCard.vue` 已在工程清理与 UI 重构阶段移除，统一由 `AppButton.vue` 与 `GameSeatBadge.vue` 替代。
 

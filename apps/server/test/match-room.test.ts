@@ -14,6 +14,10 @@ import {
 
 import { authTokens } from "../src/modules/auth/auth.tokens.js";
 import { MatchRoom } from "../src/rooms/match-room.js";
+import type {
+  MatchPersistenceGateway,
+  PersistMatchInput,
+} from "../src/rooms/match-room.types.js";
 
 type RecordedMessage = {
   type: string;
@@ -46,7 +50,17 @@ function createHarness(createOptions?: { withBot?: boolean }) {
   const room = new MatchRoom();
   const handlers = new Map<string, (client: Client, payload?: unknown) => void>();
   const broadcasts: RecordedMessage[] = [];
+  const persistedMatches: PersistMatchInput[] = [];
   const lifecycleCounts = { locks: 0, unlocks: 0, disconnects: 0 };
+  const mockPersistence: MatchPersistenceGateway = {
+    async findActiveUser() {
+      return null;
+    },
+    async persistMatchRecord(input) {
+      persistedMatches.push(input);
+    },
+  };
+  room.setPersistenceGateway(mockPersistence);
   const roomInternal = room as unknown as {
     listing: Record<string, unknown>;
     clients: Client[];
@@ -99,7 +113,16 @@ function createHarness(createOptions?: { withBot?: boolean }) {
     handler(client, payload);
   }
 
-  return { room, roomInternal, lifecycleCounts, handlers, broadcasts, getLatestSnapshot, dispatch };
+  return {
+    room,
+    roomInternal,
+    lifecycleCounts,
+    handlers,
+    broadcasts,
+    persistedMatches,
+    getLatestSnapshot,
+    dispatch,
+  };
 }
 
 function guestCookieHeader(guestId: string, nickname: string) {
@@ -302,7 +325,7 @@ describe("MatchRoom state machine & security", () => {
   it("refunds unmatched excess bet on short-stack all-in call", async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
 
-    const { room, roomInternal, getLatestSnapshot, dispatch } = createHarness();
+    const { room, roomInternal, getLatestSnapshot, persistedMatches, dispatch } = createHarness();
     roomsToDispose.push(room);
 
     const clientA = createMockClient("sess-sa");
@@ -374,6 +397,8 @@ describe("MatchRoom state machine & security", () => {
         (chipsA === 20 && chipsB === 1980) ||
         (chipsA === 0 && chipsB === 2000),
     );
+    await Promise.resolve();
+    assert.equal(persistedMatches.length, chipsA === 0 ? 1 : 0);
   });
 
   it("supports adding/removing AI opponent in room and locks/unlocks seat appropriately", async (t) => {
@@ -422,7 +447,14 @@ describe("MatchRoom state machine & security", () => {
       persistErrors.push(args);
     });
 
-    const { room, roomInternal, lifecycleCounts, getLatestSnapshot, dispatch } = createHarness({
+    const {
+      room,
+      roomInternal,
+      lifecycleCounts,
+      persistedMatches,
+      getLatestSnapshot,
+      dispatch,
+    } = createHarness({
       withBot: true,
     });
     roomsToDispose.push(room);
@@ -504,6 +536,7 @@ describe("MatchRoom state machine & security", () => {
       (room as unknown as { hasPersistedMatchResult: boolean }).hasPersistedMatchResult,
       true,
     );
+    assert.equal(persistedMatches.length, 0);
     assert.equal(persistErrors.length, 0);
 
     // Human requests rematch -> AI automatically confirms rematch
@@ -524,5 +557,27 @@ describe("MatchRoom state machine & security", () => {
     internal.finalizePlayerLeave(humanRuntime);
     assert.equal(internal.players.size, 0);
     assert.equal(lifecycleCounts.disconnects, 1);
+  });
+
+  it("rejects duplicate account (same authId) joining the same room", async () => {
+    const { room, roomInternal, getLatestSnapshot } = createHarness();
+    roomsToDispose.push(room);
+
+    const client1 = createMockClient("sess-dup-1");
+    const client2 = createMockClient("sess-dup-2");
+    const cred = guestCookieHeader("g-dup-shared", "SameUser");
+
+    const auth1 = await room.onAuth(client1, {}, { headers: { cookie: cred.cookie } });
+    const auth2 = await room.onAuth(client2, {}, { headers: { cookie: cred.cookie } });
+
+    roomInternal.clients.push(client1, client2);
+    room.onJoin(client1, {}, auth1);
+    room.onJoin(client2, {}, auth2);
+
+    assert.equal(client1.left, false);
+    assert.equal(client2.left, true);
+    const dupError = client2.sent.find((m) => m.type === "server:error");
+    assert.equal((dupError?.payload as { code?: ErrorCode })?.code, ErrorCode.RoomFull);
+    assert.equal(getLatestSnapshot().players.length, 1);
   });
 });

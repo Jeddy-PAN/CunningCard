@@ -54,6 +54,8 @@
 | **Phase 4** | **P3** | 自动化测试、日志体验与工程化清理 | 4 | 否 | **已完成** | [phase-4-engineering-polish.md](./phase-4-engineering-polish.md) |
 | **Phase 5** | **UI/UX** | 前端黑金扑克牌桌 UI 重构与双端布局验收 | - | 否 | **已完成** | 见下方 Phase 5 交付摘要 |
 | **Phase 6** | **Feature** | 内置均衡型 AI 陪练对手与双入口接入 | - | **是** | **已完成** | 见下方 Phase 6 交付摘要 |
+| **Phase 7** | **Audio** | 游戏音效、背景音乐与三端音量设置 | - | 否 | **已完成** | 见下方 Phase 7 交付摘要 |
+| **Phase 8** | **Engineering** | 模块拆分、接口防刷限流、DB 探针与 CI | - | 否 | **已完成** | 见下方 Phase 8 交付摘要 |
 
 ### Phase 5 交付摘要（黑金扑克牌桌 UI 重构）
 
@@ -68,6 +70,17 @@
 - **AI 决策引擎与房间托管**：新增 `apps/server/src/rooms/ai-opponent.ts`（覆盖真实宣称+适度诈唬、`2 > A` 选牌权重、有效筹码上限内加注/过牌/跟注/质疑/弃牌，以及 4 选 2 手牌重构）；在 `MatchRoom` 接入 `withBot` 自动入座、等待期添删 AI 与席位锁/解锁、自动再来一局确认、空房清理，以及跳过 `MatchRecord` / `UserGameStats` 持久化。
 - **前端双入口接入**：在 `LandingPage` 增加 `AI 人机陪练` 一键开房入口，在 `RoomPage` 对手空位增加 `+ 添加 AI 陪练` / `移除 AI` 控制，并在房间与整局结算浮层展示 `"人机陪练局 · 不计入正式战绩"` 标识。
 - **测试与联机验收**：新增 `ai-opponent.test.ts` 与 `MatchRoom` AI 流程单测（服务端 4 套件 18/18 全过、`vue-tsc` + `vite build` 通过），并通过桌面端与移动端浏览器完整实测多回合 AI 对局及数据库零落盘校验。
+
+### Phase 7 交付摘要（游戏音效、背景音乐与音量设置）
+
+- **音频合成与覆写引擎**：新增 `apps/web/src/services/audio-engine.ts`（Web Audio 合成 17 种牌桌 SFX + 大厅/对局双场景爵士 BGM）与 `apps/web/src/stores/audio.ts`（`localStorage` 持久化、页面失焦暂停与首次交互解锁），支持在 `apps/web/src/assets/audio/` 放入 `bgm_*` / `sfx_*` 音频文件零代码自动覆盖。
+- **三端统一调节界面与联动**：新增 `AudioSettingsPanel.vue` 与 `AudioSettingsModal.vue`，分别接入首页工具栏、房间页顶栏及对局页「设置」弹窗，并串联选牌/发牌/宣称/锁牌/下注/加注/弃牌/质疑/翻牌/胜负与倒计时滴答音效。
+
+### Phase 8 交付摘要（工程化拆分、安全防护与 CI）
+
+- **服务端解耦与防刷房**：将 `MatchRoom` 拆分出 `match-room.types.ts`、`match-persistence.ts`、`room-reconnect-manager.ts` 与 `room-bot-controller.ts`，注入 `MatchPersistenceGateway` 实现测试隔离，并在 `onJoin` 禁止同账号（`authId`）重复加入同一房间。
+- **限流与可观测性**：新增零依赖内存限流器 `rate-limiter.ts`（覆盖 `/api/v1/auth` 变更与公开读取接口，超限返回 `429` + `Retry-After`），新增 `GET /api/v1/ready`（`SELECT 1` 检测 PostgreSQL 就绪状态）。
+- **前端拆分与持续集成**：将 `connection.ts` 拆分为 `realtime-session.ts` 与 `realtime-room-binder.ts`，从 `GamePage.vue` / `LandingPage.vue` 抽出 `GameDeckDock.vue` 与 `AccountInfoModal.vue`；新增 `.github/workflows/ci.yml`，服务端 5 套件 `20/20` 测试（含 `rate-limiter.test.ts`）零 DB 错误通过。
 
 ---
 

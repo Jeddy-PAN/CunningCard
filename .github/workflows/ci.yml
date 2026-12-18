@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build shared package
+        run: pnpm --filter @cunning-card/shared build
+
+      - name: Generate Prisma client
+        run: pnpm --filter @cunning-card/server prisma:generate
+
+      - name: Typecheck and test server
+        run: |
+          pnpm --filter @cunning-card/server build
+          pnpm --filter @cunning-card/server test
+
+      - name: Typecheck and build web
+        run: pnpm --filter @cunning-card/web build
