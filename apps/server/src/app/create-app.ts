@@ -9,6 +9,10 @@ import { prisma } from "../services/prisma.js";
 export function createApp() {
   const app = express();
 
+  if (env.trustProxy > 0) {
+    app.set("trust proxy", env.trustProxy);
+  }
+
   app.use(
     cors({
       origin: env.corsOrigin,

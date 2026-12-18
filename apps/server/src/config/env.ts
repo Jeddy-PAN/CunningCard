@@ -9,6 +9,12 @@ export const env = {
   jwtSecret: process.env.JWT_SECRET ?? "replace_me",
   nodeEnv: process.env.NODE_ENV ?? "development",
   port: Number(process.env.PORT ?? 2567),
+  trustProxy:
+    process.env.TRUST_PROXY !== undefined
+      ? Number(process.env.TRUST_PROXY)
+      : process.env.NODE_ENV === "production"
+        ? 1
+        : 0,
 };
 
 if (env.nodeEnv === "production" && (!env.jwtSecret || env.jwtSecret === "replace_me")) {

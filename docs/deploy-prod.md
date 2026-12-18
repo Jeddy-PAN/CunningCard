@@ -36,18 +36,24 @@ docker compose -f infra/docker/docker-compose.prod.yml --env-file .env.productio
 
 ---
 
-## 3. HTTPS 反向代理建议（Caddy / 上层 Nginx）
+## 3. HTTPS 反向代理部署模板
 
-推荐在宿主机使用 Caddy 或上层 Nginx 终结 TLS（443 端口），转发到 `127.0.0.1:${WEB_PORT:-8080}`：
+### 方案 A（推荐）：Docker Compose + Caddy 自动 HTTPS
 
-- **Caddy 示例**：
-  ```caddyfile
-  play.example.com {
-    reverse_proxy 127.0.0.1:8080
-  }
-  ```
+项目已内置 [Caddyfile](../infra/docker/Caddyfile) 与 [docker-compose.https.yml](../infra/docker/docker-compose.https.yml) 叠加编排，自动申请并续期 Let's Encrypt 证书、开启 HTTP/3 与 WebSocket 同源透传，并收敛 `web` 端口仅由 Caddy 对外暴露 `80` / `443`：
 
-- **Nginx 示例**：注意开启 `proxy_http_version 1.1`、`Upgrade $http_upgrade`、`Connection "upgrade"` 与较长 `proxy_read_timeout`（如 `3600s`），避免 Colyseus 长连接闲置断开。
+1. 在 `.env.production` 中配置 `DOMAIN`（需已解析到服务器公网 IP）、`ACME_EMAIL`、`APP_URL=https://<你的域名>`、`CORS_ORIGIN=https://<你的域名>` 与 `COOKIE_SECURE=true`（使用 Caddy 叠加编排时 `TRUST_PROXY` 默认自动设为 `2`，无需手动修改）。
+2. 在仓库根目录一键启动：
+   ```bash
+   docker compose \
+     -f infra/docker/docker-compose.prod.yml \
+     -f infra/docker/docker-compose.https.yml \
+     --env-file .env.production up -d --build
+   ```
+
+### 方案 B：宿主机 Nginx + Certbot
+
+若服务器宿主机已部署 Nginx，可先使用 `docker-compose.prod.yml` 在 `127.0.0.1:${WEB_PORT:-8080}` 启动应用（注意此时如经过 2 层反代可将 `.env.production` 中的 `TRUST_PROXY` 设为 `2`），再参考模板 [cunningcard.https.conf.example](../infra/nginx/cunningcard.https.conf.example) 配置 443 端口、TLS 证书及 `Upgrade` / `Connection` / `3600s` WebSocket 超时头部。
 
 ---
 
@@ -64,3 +70,12 @@ docker compose -f infra/docker/docker-compose.prod.yml --env-file .env.productio
   docker compose -f infra/docker/docker-compose.prod.yml --env-file .env.production exec -T postgres \
     pg_dump -U postgres cunningcard > backup_$(date +%Y%m%d_%H%M%S).sql
   ```
+
+---
+
+## 5. 对外发布前检查清单
+
+- **域名解析与防火墙**：确认 `DOMAIN` 的 DNS `A`/`AAAA` 记录已指向服务器，安全组/防火墙已放行 `80/tcp`、`443/tcp`（及可选 `443/udp`）。
+- **密钥与环境变量**：确认 `.env.production` 中的 `POSTGRES_PASSWORD` 与 `JWT_SECRET` 已替换为高强度随机值（禁止使用示例占位值）。
+- **同源与安全 Cookie**：确认 `APP_URL`、`CORS_ORIGIN` 与访问域名完全一致（含 `https://`），且 `COOKIE_SECURE=true`。
+- **线上探针与 WebSocket 验证**：部署完成后访问 `https://<你的域名>/api/v1/ready` 确认返回 `ready`，并通过浏览器开局 `AI 人机陪练` 验证 `wss://<你的域名>/` 实时对局正常。
