@@ -11,11 +11,15 @@ defineProps<{
   summary: string;
   challengeReveal?: ChallengeRevealNotice | null;
 }>();
+
+const emit = defineEmits<{
+  dismiss: [];
+}>();
 </script>
 
 <template>
-  <section v-if="open" class="game-round-result__backdrop">
-    <div class="game-round-result">
+  <section v-if="open" class="game-round-result__backdrop" @click="emit('dismiss')">
+    <div class="game-round-result" @click.stop>
       <p class="game-round-result__eyebrow">本轮结算</p>
       <h2 class="game-round-result__title">{{ title }}</h2>
 
@@ -49,7 +53,9 @@ defineProps<{
       </div>
 
       <p class="game-round-result__summary">{{ summary }}</p>
-      <p class="game-round-result__hint">3 秒后进入下一轮</p>
+      <button class="game-round-result__continue" type="button" @click="emit('dismiss')">
+        点击继续 · 自动进入下一轮
+      </button>
     </div>
   </section>
 </template>
@@ -76,6 +82,18 @@ defineProps<{
     linear-gradient(180deg, rgba(18, 35, 28, 0.98), rgba(8, 18, 15, 0.98));
   box-shadow: 0 20px 52px rgba(0, 0, 0, 0.4);
   text-align: center;
+  animation: roundResultPop 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes roundResultPop {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .game-round-result__eyebrow {
@@ -163,9 +181,22 @@ defineProps<{
   width: 64px;
 }
 
-.game-round-result__hint {
-  margin: 12px 0 0;
-  color: rgba(243, 216, 141, 0.7);
-  font-size: 0.72rem;
+.game-round-result__continue {
+  margin-top: 14px;
+  padding: 7px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(211, 178, 91, 0.34);
+  background: rgba(211, 178, 91, 0.12);
+  color: rgba(250, 227, 156, 0.92);
+  font: inherit;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.game-round-result__continue:hover {
+  border-color: rgba(250, 227, 156, 0.62);
+  background: rgba(211, 178, 91, 0.22);
 }
 </style>

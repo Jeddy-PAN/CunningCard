@@ -56,6 +56,8 @@
 | **Phase 6** | **Feature** | 内置均衡型 AI 陪练对手与双入口接入 | - | **是** | **已完成** | 见下方 Phase 6 交付摘要 |
 | **Phase 7** | **Audio** | 游戏音效、背景音乐与三端音量设置 | - | 否 | **已完成** | 见下方 Phase 7 交付摘要 |
 | **Phase 8** | **Engineering** | 模块拆分、接口防刷限流、DB 探针与 CI | - | 否 | **已完成** | 见下方 Phase 8 交付摘要 |
+| **Phase 9** | **UI/UX Polish** | 牌桌动效与心理博弈体验优化 | - | 否 | **已完成** | 见下方 Phase 9 交付摘要 |
+| **Phase 11** | **Deploy** | 生产环境容器化与反向代理部署套件 | - | 否 | **已完成** | [deploy-prod.md](../deploy-prod.md) |
 
 ### Phase 5 交付摘要（黑金扑克牌桌 UI 重构）
 
@@ -81,6 +83,17 @@
 - **服务端解耦与防刷房**：将 `MatchRoom` 拆分出 `match-room.types.ts`、`match-persistence.ts`、`room-reconnect-manager.ts` 与 `room-bot-controller.ts`，注入 `MatchPersistenceGateway` 实现测试隔离，并在 `onJoin` 禁止同账号（`authId`）重复加入同一房间。
 - **限流与可观测性**：新增零依赖内存限流器 `rate-limiter.ts`（覆盖 `/api/v1/auth` 变更与公开读取接口，超限返回 `429` + `Retry-After`），新增 `GET /api/v1/ready`（`SELECT 1` 检测 PostgreSQL 就绪状态）。
 - **前端拆分与持续集成**：将 `connection.ts` 拆分为 `realtime-session.ts` 与 `realtime-room-binder.ts`，从 `GamePage.vue` / `LandingPage.vue` 抽出 `GameDeckDock.vue` 与 `AccountInfoModal.vue`；新增 `.github/workflows/ci.yml`，服务端 5 套件 `20/20` 测试（含 `rate-limiter.test.ts`）零 DB 错误通过。
+
+### Phase 9 交付摘要（牌桌动效与心理博弈体验优化）
+
+- **发牌与翻牌动效**：在 `GameHandRow.vue` 为新入手牌增加错峰发牌入场动画（`handCardDealIn`，`0ms` / `90ms`），在 `GameCard.vue` 为背面翻正面过渡增加 3D 翻牌揭示动画（`gameCardFlipReveal`，`420ms`）。
+- **筹码与奖池反馈**：在 `GameTableCenter.vue` 为双方下注筹码胶囊增加独立入场/退场过渡动画，并在底池 `potAmount` 增加时触发金色脉冲反馈（`potTrayPulse`）。
+- **心理博弈交互强化**：在 `GameUtilityModals.vue` 为公开弃牌堆增加**记牌统计与筛选**（`上等牌 8-A：已弃 X / 剩 Y` 共 28 张、`下等牌 2-7：已弃 X / 剩 Y` 共 24 张，支持按全部/上等/下等筛选）；在 `GameActionPanel.vue` 增加轻量**质疑风险确认浮层**（展示对手宣称、赔率收益/惩罚提示并确认）；在 `GamePage.vue` 加入质疑桌面高光脉冲，在 `GameRoundResultModal.vue` 与 `realtime-room-binder.ts` 支持点击跳过单回合结果弹窗并将含质疑揭示的展示延长至 `4.2s`。
+
+### Phase 11 交付摘要（生产环境容器化与反向代理部署套件）
+
+- **同源 WebSocket 推导**：更新 `apps/web/src/services/realtime.ts` 的 `getRealtimeServerUrl()`，当生产构建显式设置 `VITE_WS_BASE_URL=""` 时在运行时按 `window.location` 自动推导同源 `ws://` / `wss://` 地址，本地开发缺省仍保留 `ws://localhost:2567`。
+- **容器与反代编排**：新增 `.dockerignore`、`infra/docker/Dockerfile.server`（多阶段 Node 24 Alpine 构建、非 root `node` 用户、`prisma migrate deploy` 启动入口与 `/api/v1/ready` 健康检查）、`infra/docker/Dockerfile.web`（Nginx `1.27-alpine` 静态托管）、`infra/docker/nginx.conf`（SPA 回退、Gzip、`/api/` 与 `/matchmake/` 及 WebSocket 代理）、`infra/docker/docker-compose.prod.yml`（`postgres:18-alpine` + `server` + `web`）、`.env.production.example` 与 [deploy-prod.md](../deploy-prod.md)。
 
 ---
 

@@ -22,9 +22,11 @@ const props = defineProps<{
   canChallenge: boolean;
   canFold: boolean;
   betDiff: number;
+  localBet: number;
   localChallengeCount: number;
   potAmount: number;
   maxRaiseAmount: number;
+  opponentDeclaredLabel?: string;
   centerNotice: string;
 }>();
 
@@ -46,6 +48,7 @@ const declareOptions = [
 ];
 
 const isRaisePopoverOpen = ref(false);
+const isChallengePopoverOpen = ref(false);
 const sliderRaiseAmount = ref(MIN_RAISE_AMOUNT);
 
 const safeMaxRaise = computed(() => Math.max(MIN_RAISE_AMOUNT, props.maxRaiseAmount));
@@ -100,11 +103,34 @@ function toggleRaisePopover() {
     return;
   }
 
+  isChallengePopoverOpen.value = false;
   if (!isRaisePopoverOpen.value) {
     sliderRaiseAmount.value = MIN_RAISE_AMOUNT;
   }
 
   isRaisePopoverOpen.value = !isRaisePopoverOpen.value;
+}
+
+function toggleChallengePopover() {
+  if (!props.canChallenge) {
+    return;
+  }
+
+  isRaisePopoverOpen.value = false;
+  isChallengePopoverOpen.value = !isChallengePopoverOpen.value;
+}
+
+function closeChallengePopover() {
+  isChallengePopoverOpen.value = false;
+}
+
+function handleConfirmChallenge() {
+  if (!props.canChallenge) {
+    return;
+  }
+
+  isChallengePopoverOpen.value = false;
+  emit("challenge");
 }
 
 function closeRaisePopover() {
@@ -138,8 +164,12 @@ function handleConfirmRaise() {
 }
 
 watch(
-  () => [props.canRaise, props.maxRaiseAmount, props.currentPhase] as const,
-  ([canRaise, maxRaise, phase]) => {
+  () => [props.canRaise, props.maxRaiseAmount, props.canChallenge, props.currentPhase] as const,
+  ([canRaise, maxRaise, canChallenge, phase]) => {
+    if (!canChallenge || phase !== RoundPhase.Betting) {
+      isChallengePopoverOpen.value = false;
+    }
+
     if (!canRaise || maxRaise < MIN_RAISE_AMOUNT || phase !== RoundPhase.Betting) {
       isRaisePopoverOpen.value = false;
       sliderRaiseAmount.value = MIN_RAISE_AMOUNT;
@@ -286,6 +316,44 @@ watch(
         </div>
       </Transition>
 
+      <Transition name="raise-popover">
+        <div
+          v-if="isChallengePopoverOpen && canChallenge"
+          class="game-action-panel__raise-popover game-action-panel__challenge-popover"
+        >
+          <div class="game-action-panel__raise-head">
+            <div class="game-action-panel__raise-amount-group">
+              <span class="game-action-panel__challenge-title">确认发起质疑</span>
+              <span class="game-action-panel__challenge-target">
+                对手宣称：{{ opponentDeclaredLabel || "未知" }}
+              </span>
+            </div>
+            <span v-if="betDiff > 0" class="game-action-panel__raise-preview">
+              需先补齐 {{ betDiff }} 跟注
+            </span>
+          </div>
+
+          <div class="game-action-panel__challenge-risks">
+            <p class="game-action-panel__risk-win">
+              成功：赢取底池并额外获赔 +{{ localBet + betDiff }}
+            </p>
+            <p class="game-action-panel__risk-loss">
+              失败：失去底池，消耗 1 次质疑且对方下轮 4 选 2
+            </p>
+          </div>
+
+          <div class="game-action-panel__raise-footer">
+            <span class="game-action-panel__raise-preview">
+              当前剩余质疑 {{ localChallengeCount }} 次
+            </span>
+            <div class="game-action-panel__raise-confirm-group">
+              <AppButton label="取消" tone="ghost" @click="closeChallengePopover" />
+              <AppButton label="确认质疑" tone="primary" @click="handleConfirmChallenge" />
+            </div>
+          </div>
+        </div>
+      </Transition>
+
       <div class="game-action-panel__row game-action-panel__row--betting">
         <button
           class="game-action-panel__bet-btn game-action-panel__bet-btn--fold"
@@ -351,9 +419,10 @@ watch(
 
         <button
           class="game-action-panel__bet-btn game-action-panel__bet-btn--challenge"
+          :class="{ 'game-action-panel__bet-btn--active': isChallengePopoverOpen }"
           :disabled="!canChallenge"
           type="button"
-          @click="emit('challenge')"
+          @click="toggleChallengePopover"
         >
           <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
             <path
@@ -588,6 +657,48 @@ watch(
     rgba(8, 19, 15, 0.97);
   box-shadow: 0 18px 42px rgba(0, 0, 0, 0.52);
   backdrop-filter: blur(14px);
+}
+
+.game-action-panel__challenge-popover {
+  border-color: rgba(235, 160, 86, 0.52);
+  background:
+    radial-gradient(circle at top, rgba(168, 60, 38, 0.22), transparent 65%),
+    rgba(10, 18, 15, 0.97);
+}
+
+.game-action-panel__challenge-title {
+  color: #ffdfb8;
+  font-size: 0.86rem;
+  font-weight: 800;
+}
+
+.game-action-panel__challenge-target {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(250, 227, 156, 0.34);
+  background: rgba(211, 178, 91, 0.14);
+  color: #fae39c;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.game-action-panel__challenge-risks {
+  display: grid;
+  gap: 4px;
+}
+
+.game-action-panel__challenge-risks p {
+  margin: 0;
+  font-size: 0.72rem;
+  line-height: 1.35;
+}
+
+.game-action-panel__risk-win {
+  color: #9ae8ae;
+}
+
+.game-action-panel__risk-loss {
+  color: #ffb8a8;
 }
 
 .game-action-panel__raise-head {

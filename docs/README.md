@@ -31,7 +31,9 @@
 13. [art-assets-spec-v1.0.md](./art-assets-spec-v1.0.md)
    美术资源命名规范、尺寸规范、目录模板与分批准备清单。
 14. [fix-plan/README.md](./fix-plan/README.md)
-   问题修复、规则对齐、安全加固与 UI 重构阶段记录。
+   问题修复、规则对齐、安全加固、UI 重构与阶段交付记录。
+15. [deploy-prod.md](./deploy-prod.md)
+   生产环境 Docker Compose + Nginx + WebSocket 反向代理部署指南。
 
 ## 建议阅读顺序
 
@@ -45,3 +47,4 @@
 8. 前端工程规范
 9. 美术资源规范
 10. 分阶段修复与重构记录（`fix-plan`）
+11. 生产环境部署指南（`deploy-prod.md`）

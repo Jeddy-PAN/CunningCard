@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { computed, ref, watch } from "vue";
+
 import AppButton from "../../../components/base/AppButton.vue";
 import AppModal from "../../../components/base/AppModal.vue";
 import AudioSettingsPanel from "../../../components/audio/AudioSettingsPanel.vue";
@@ -6,7 +8,7 @@ import GameCard from "../../../components/game/GameCard.vue";
 import type { GameLogEntry } from "../../../stores/game";
 import RulesModalContent from "../../rules/components/RulesModalContent.vue";
 
-defineProps<{
+const props = defineProps<{
   isSettingsModalOpen: boolean;
   isMatchModalOpen: boolean;
   isRulesModalOpen: boolean;
@@ -32,6 +34,42 @@ const emit = defineEmits<{
   backToGame: [];
   quitMatch: [];
 }>();
+
+const LOW_RANKS = new Set(["2", "3", "4", "5", "6", "7"]);
+const TOTAL_HIGH_DECK_CARDS = 28;
+const TOTAL_LOW_DECK_CARDS = 24;
+
+type DiscardFilter = "all" | "high" | "low";
+const discardFilter = ref<DiscardFilter>("all");
+
+function isLowDiscardCard(card: string) {
+  return LOW_RANKS.has(card.slice(1).toUpperCase());
+}
+
+const highDiscardCards = computed(() => props.discardCards.filter((card) => !isLowDiscardCard(card)));
+const lowDiscardCards = computed(() => props.discardCards.filter((card) => isLowDiscardCard(card)));
+
+const remainingHighCount = computed(() => Math.max(0, TOTAL_HIGH_DECK_CARDS - highDiscardCards.value.length));
+const remainingLowCount = computed(() => Math.max(0, TOTAL_LOW_DECK_CARDS - lowDiscardCards.value.length));
+
+const filteredDiscardCards = computed(() => {
+  if (discardFilter.value === "high") {
+    return highDiscardCards.value;
+  }
+  if (discardFilter.value === "low") {
+    return lowDiscardCards.value;
+  }
+  return props.discardCards;
+});
+
+watch(
+  () => props.isDiscardModalOpen,
+  (isOpen) => {
+    if (!isOpen) {
+      discardFilter.value = "all";
+    }
+  },
+);
 </script>
 
 <template>
@@ -122,14 +160,52 @@ const emit = defineEmits<{
       <h2>弃牌堆</h2>
       <p>当前累计弃牌数量（洗回牌库后清空）</p>
       <strong class="game-utility-modals__discard-count">{{ discardCount }}</strong>
-      <div v-if="discardCards.length" class="game-utility-modals__discard-grid">
+      <div class="game-utility-modals__discard-summary">
+        <article class="game-utility-modals__summary-card">
+          <span>上等牌 8-A</span>
+          <strong>已弃 {{ highDiscardCards.length }} / 剩 {{ remainingHighCount }}</strong>
+        </article>
+        <article class="game-utility-modals__summary-card">
+          <span>下等牌 2-7</span>
+          <strong>已弃 {{ lowDiscardCards.length }} / 剩 {{ remainingLowCount }}</strong>
+        </article>
+      </div>
+      <div v-if="discardCards.length" class="game-utility-modals__discard-filters">
+        <button
+          class="game-utility-modals__filter-pill"
+          :class="{ 'is-active': discardFilter === 'all' }"
+          type="button"
+          @click="discardFilter = 'all'"
+        >
+          全部 ({{ discardCards.length }})
+        </button>
+        <button
+          class="game-utility-modals__filter-pill"
+          :class="{ 'is-active': discardFilter === 'high' }"
+          type="button"
+          @click="discardFilter = 'high'"
+        >
+          上等 8-A ({{ highDiscardCards.length }})
+        </button>
+        <button
+          class="game-utility-modals__filter-pill"
+          :class="{ 'is-active': discardFilter === 'low' }"
+          type="button"
+          @click="discardFilter = 'low'"
+        >
+          下等 2-7 ({{ lowDiscardCards.length }})
+        </button>
+      </div>
+      <div v-if="filteredDiscardCards.length" class="game-utility-modals__discard-grid">
         <GameCard
-          v-for="(card, index) in discardCards"
+          v-for="(card, index) in filteredDiscardCards"
           :key="`discard-${card}-${index}`"
           :card="card"
         />
       </div>
-      <p v-else class="game-utility-modals__discard-empty">当前暂无弃牌</p>
+      <p v-else class="game-utility-modals__discard-empty">
+        {{ discardCards.length ? "该分类暂无弃牌" : "当前暂无弃牌" }}
+      </p>
     </div>
   </AppModal>
 
@@ -269,6 +345,58 @@ const emit = defineEmits<{
   background: rgba(211, 178, 91, 0.12);
   color: #f3d88d;
   font-size: clamp(1.6rem, 5vw, 2.4rem);
+}
+
+.game-utility-modals__discard-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+
+.game-utility-modals__summary-card {
+  display: grid;
+  gap: 4px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  background: rgba(242, 239, 232, 0.05);
+  border: 1px solid rgba(211, 178, 91, 0.16);
+}
+
+.game-utility-modals__summary-card span {
+  color: rgba(242, 239, 232, 0.68);
+  font-size: 0.72rem;
+}
+
+.game-utility-modals__summary-card strong {
+  color: #fae39c;
+  font-size: 0.84rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.game-utility-modals__discard-filters {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.game-utility-modals__filter-pill {
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(211, 178, 91, 0.24);
+  background: rgba(242, 239, 232, 0.04);
+  color: rgba(242, 239, 232, 0.76);
+  font: inherit;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.game-utility-modals__filter-pill.is-active {
+  border-color: rgba(250, 227, 156, 0.58);
+  background: rgba(211, 178, 91, 0.2);
+  color: #fae39c;
 }
 
 .game-utility-modals__discard-grid {

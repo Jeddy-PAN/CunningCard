@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { onBeforeUnmount, ref, watch } from "vue";
+
 import PokerChipStack from "../../../components/game/PokerChipStack.vue";
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     countdown?: number | string;
     rawCountdown?: number;
@@ -16,22 +18,53 @@ withDefaults(
     rawCountdown: 0,
   },
 );
+
+const isPotPulsing = ref(false);
+let potPulseTimer: ReturnType<typeof setTimeout> | null = null;
+
+watch(
+  () => props.potAmount,
+  (nextPot, prevPot) => {
+    if (prevPot !== undefined && nextPot > prevPot) {
+      if (potPulseTimer) {
+        clearTimeout(potPulseTimer);
+      }
+      isPotPulsing.value = true;
+      potPulseTimer = setTimeout(() => {
+        isPotPulsing.value = false;
+        potPulseTimer = null;
+      }, 420);
+    }
+  },
+);
+
+onBeforeUnmount(() => {
+  if (potPulseTimer) {
+    clearTimeout(potPulseTimer);
+    potPulseTimer = null;
+  }
+});
 </script>
 
 <template>
   <div class="game-table-center">
     <div class="game-table-center__bet-lane game-table-center__bet-lane--opponent">
-      <div v-if="opponentBet > 0" class="game-table-center__bet-pill">
-        <PokerChipStack :amount="opponentBet" size="sm" :max-chips="5" />
-        <div class="game-table-center__bet-copy">
-          <span>对手下注</span>
-          <strong>{{ opponentBet }}</strong>
+      <Transition name="bet-chip-opponent">
+        <div v-if="opponentBet > 0" class="game-table-center__bet-pill">
+          <PokerChipStack :amount="opponentBet" size="sm" :max-chips="5" />
+          <div class="game-table-center__bet-copy">
+            <span>对手下注</span>
+            <strong>{{ opponentBet }}</strong>
+          </div>
         </div>
-      </div>
+      </Transition>
     </div>
 
     <div class="game-table-center__pot-stage">
-      <div class="game-table-center__pot-tray">
+      <div
+        class="game-table-center__pot-tray"
+        :class="{ 'game-table-center__pot-tray--pulse': isPotPulsing }"
+      >
         <PokerChipStack :amount="potAmount" size="md" :max-chips="7" />
         <div class="game-table-center__pot-meta">
           <span class="game-table-center__pot-label">底池 POT</span>
@@ -53,13 +86,15 @@ withDefaults(
     </div>
 
     <div class="game-table-center__bet-lane game-table-center__bet-lane--local">
-      <div v-if="localBet > 0" class="game-table-center__bet-pill">
-        <PokerChipStack :amount="localBet" size="sm" :max-chips="5" />
-        <div class="game-table-center__bet-copy">
-          <span>我方下注</span>
-          <strong>{{ localBet }}</strong>
+      <Transition name="bet-chip-local">
+        <div v-if="localBet > 0" class="game-table-center__bet-pill">
+          <PokerChipStack :amount="localBet" size="sm" :max-chips="5" />
+          <div class="game-table-center__bet-copy">
+            <span>我方下注</span>
+            <strong>{{ localBet }}</strong>
+          </div>
         </div>
-      </div>
+      </Transition>
     </div>
   </div>
 </template>
@@ -132,6 +167,45 @@ withDefaults(
   box-shadow:
     inset 0 1px 0 rgba(250, 227, 156, 0.18),
     0 12px 26px rgba(0, 0, 0, 0.36);
+  transition: transform 220ms ease, box-shadow 220ms ease;
+}
+
+.game-table-center__pot-tray--pulse {
+  animation: potTrayPulse 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes potTrayPulse {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.07);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 240, 194, 0.42),
+      0 0 26px rgba(250, 227, 156, 0.45);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.bet-chip-opponent-enter-active,
+.bet-chip-opponent-leave-active,
+.bet-chip-local-enter-active,
+.bet-chip-local-leave-active {
+  transition: opacity 220ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.bet-chip-opponent-enter-from,
+.bet-chip-opponent-leave-to {
+  opacity: 0;
+  transform: translateY(-14px) scale(0.92);
+}
+
+.bet-chip-local-enter-from,
+.bet-chip-local-leave-to {
+  opacity: 0;
+  transform: translateY(14px) scale(0.92);
 }
 
 .game-table-center__pot-meta {

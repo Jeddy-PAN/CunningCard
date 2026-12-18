@@ -213,10 +213,13 @@ export function bindRealtimeRoomEvents(nextRoom: Room, callbacks: BindRealtimeRo
 
           clearRoundResultNoticeTimer();
 
-          roundResultNoticeTimeout = setTimeout(() => {
-            gameStore.clearRoundResultNotice();
-            roundResultNoticeTimeout = null;
-          }, 3000);
+          roundResultNoticeTimeout = setTimeout(
+            () => {
+              gameStore.clearRoundResultNotice();
+              roundResultNoticeTimeout = null;
+            },
+            revealedChallenge ? 4200 : 3000,
+          );
         }
       } else if (isFinalMatchSettlement) {
         clearRoundResultNoticeTimer();

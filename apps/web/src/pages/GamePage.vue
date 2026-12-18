@@ -164,7 +164,14 @@ const settlementChallengeReveal = computed(() => {
       <section class="game-page__arena">
         <div class="poker-table">
           <div class="poker-table__rail">
-            <div class="poker-table__felt">
+            <div
+              class="poker-table__felt"
+              :class="{
+                'poker-table__felt--challenge':
+                  gameStore.currentPhase === RoundPhase.ChallengeResolving ||
+                  Boolean(gameStore.roundResultNotice?.challengeReveal),
+              }"
+            >
               <div class="poker-table__bet-ring" aria-hidden="true" />
               <div class="poker-table__watermark" aria-hidden="true">CUNNING CARD</div>
 
@@ -332,9 +339,11 @@ const settlementChallengeReveal = computed(() => {
           :can-challenge="canChallenge"
           :can-fold="canFold"
           :bet-diff="betDiff"
+          :local-bet="localBet"
           :local-challenge-count="localChallengeCount"
           :pot-amount="gameStore.pot"
           :max-raise-amount="maxRaiseAmount"
+          :opponent-declared-label="formatDeclareTypeLabel(opponentDeclaredType)"
           :center-notice="centerNotice"
           @pick-declare-type="handlePickDeclareType"
           @submit-declare="handleSubmitDeclare"
@@ -393,6 +402,7 @@ const settlementChallengeReveal = computed(() => {
       :local-chips="gameStore.roundResultNotice?.localChips ?? '-'"
       :summary="gameStore.roundResultNotice?.summary ?? ''"
       :challenge-reveal="gameStore.roundResultNotice?.challengeReveal ?? null"
+      @dismiss="gameStore.clearRoundResultNotice()"
     />
   </main>
 </template>
@@ -497,6 +507,27 @@ const settlementChallengeReveal = computed(() => {
   grid-template-rows: auto minmax(0, 1fr) auto;
   gap: clamp(4px, 0.8dvh, 10px);
   overflow: hidden;
+  transition: box-shadow 260ms ease;
+}
+
+.poker-table__felt--challenge {
+  box-shadow:
+    inset 0 0 80px rgba(214, 134, 48, 0.34),
+    inset 0 0 24px rgba(250, 227, 156, 0.25);
+  animation: challengeFeltPulse 900ms ease-in-out infinite alternate;
+}
+
+@keyframes challengeFeltPulse {
+  0% {
+    box-shadow:
+      inset 0 0 70px rgba(196, 98, 42, 0.26),
+      inset 0 0 18px rgba(250, 227, 156, 0.18);
+  }
+  100% {
+    box-shadow:
+      inset 0 0 96px rgba(235, 160, 86, 0.42),
+      inset 0 0 32px rgba(250, 227, 156, 0.34);
+  }
 }
 
 .poker-table__bet-ring {

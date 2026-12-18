@@ -1,11 +1,14 @@
 import { RoomStatus, type AuthIdentity, type RoomState } from "@cunning-card/shared";
 
-const REALTIME_SERVER_URL =
-  (import.meta.env.VITE_WS_BASE_URL as string | undefined)?.replace(/\/$/, "") ??
-  "ws://localhost:2567";
+const RAW_WS_BASE_URL = import.meta.env.VITE_WS_BASE_URL as string | undefined;
 
 export function getRealtimeServerUrl() {
-  return REALTIME_SERVER_URL;
+  if (RAW_WS_BASE_URL === "" && typeof window !== "undefined") {
+    const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    return `${wsProtocol}//${window.location.host}`;
+  }
+
+  return RAW_WS_BASE_URL?.replace(/\/$/, "") ?? "ws://localhost:2567";
 }
 
 export function buildRealtimeIdentity(user: AuthIdentity) {

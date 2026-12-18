@@ -1,0 +1,54 @@
+# syntax=docker/dockerfile:1
+
+FROM node:24-alpine AS builder
+WORKDIR /app
+
+RUN apk add --no-cache openssl libc6-compat && \
+    corepack enable && corepack prepare pnpm@10.33.0 --activate
+
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
+COPY packages/shared/package.json ./packages/shared/
+COPY apps/server/package.json ./apps/server/
+COPY apps/web/package.json ./apps/web/
+
+RUN pnpm install --frozen-lockfile
+
+COPY packages/shared ./packages/shared
+COPY apps/server ./apps/server
+
+RUN pnpm --filter @cunning-card/shared build && \
+    pnpm --filter @cunning-card/server prisma:generate && \
+    pnpm --filter @cunning-card/server build
+
+FROM node:24-alpine AS runtime
+WORKDIR /app
+
+ENV NODE_ENV=production
+ENV PORT=2567
+
+RUN apk add --no-cache openssl libc6-compat && \
+    corepack enable && corepack prepare pnpm@10.33.0 --activate
+
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
+COPY packages/shared/package.json ./packages/shared/
+COPY apps/server/package.json ./apps/server/
+COPY apps/web/package.json ./apps/web/
+
+RUN pnpm install --prod --frozen-lockfile
+
+COPY --from=builder /app/packages/shared/dist ./packages/shared/dist
+COPY --from=builder /app/apps/server/dist ./apps/server/dist
+COPY --from=builder /app/apps/server/prisma ./apps/server/prisma
+COPY --from=builder /app/node_modules/.pnpm ./node_modules/.pnpm
+
+RUN ./node_modules/.bin/prisma generate --schema=apps/server/prisma/schema.prisma 2>/dev/null || \
+    ./apps/server/node_modules/.bin/prisma generate --schema=apps/server/prisma/schema.prisma || true && \
+    chown -R node:node /app
+
+USER node
+EXPOSE 2567
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:2567/api/v1/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+
+CMD ["sh", "-c", "./apps/server/node_modules/.bin/prisma migrate deploy --schema=apps/server/prisma/schema.prisma && exec node apps/server/dist/main.js"]

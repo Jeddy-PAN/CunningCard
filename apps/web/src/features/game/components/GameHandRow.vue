@@ -136,17 +136,30 @@ const rebuildFanAngles = [-7, -2.4, 2.4, 7];
 }
 
 .game-hand-row__card-slot {
+  animation: handCardDealIn 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
   transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .game-hand-row__card-slot--left {
+  animation-delay: 0ms;
   transform: rotate(-4.5deg) translateY(2px);
   margin-right: clamp(-8px, -0.6vw, -4px);
 }
 
 .game-hand-row__card-slot--right {
+  animation-delay: 90ms;
   transform: rotate(4.5deg) translateY(2px);
   margin-left: clamp(-8px, -0.6vw, -4px);
+}
+
+@keyframes handCardDealIn {
+  0% {
+    opacity: 0;
+    transform: translate(-36px, -18px) scale(0.86);
+  }
+  100% {
+    opacity: 1;
+  }
 }
 
 .game-hand-row__card-slot--selected {

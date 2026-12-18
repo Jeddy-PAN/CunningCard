@@ -529,6 +529,8 @@ packages/shared/
 
 ---
 
+> 生产环境一体化部署（`infra/docker/docker-compose.prod.yml` 与 `.env.production.example`）请查阅 [docs/deploy-prod.md](./docs/deploy-prod.md)。
+
 ## 文档导航
 
 ### 文档分层
@@ -561,7 +563,9 @@ packages/shared/
 14. `docs/art-assets-spec-v1.0.md`
    美术资源命名、尺寸、目录结构及当前资源落地情况说明。
 15. `docs/fix-plan/README.md`
-   问题定位分类、Phase 1–4 修复与 Phase 5 牌桌 UI 重构实施记录（含本地多端口并存备忘）。
+   问题定位分类、各阶段修复/重构与功能交付记录（含本地多端口并存备忘）。
+16. `docs/deploy-prod.md`
+   生产环境容器化（Docker Compose + Nginx + WebSocket 反代）部署指南。
 
 ### 文档关系
 1. 产品定义文档回答“V1.0 做什么、不做什么”。
@@ -590,5 +594,6 @@ packages/shared/
 13. `docs/game-page-layout-v1.0.md`
 14. `docs/art-assets-spec-v1.0.md`
 15. `docs/fix-plan/README.md`
+16. `docs/deploy-prod.md`
 
 ---

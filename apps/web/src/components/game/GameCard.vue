@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 
 import cardBackPrimary from "../../assets/game/cards/card_back_primary.png";
 import cardFrameFrontLocked from "../../assets/game/cards/card_frame_front_locked.png";
@@ -144,6 +144,37 @@ const frameSrc = computed(() => {
   return cardFrameFront;
 });
 
+const isFlipping = ref(false);
+let flipTimer: ReturnType<typeof setTimeout> | null = null;
+
+function triggerFlipReveal() {
+  if (flipTimer) {
+    clearTimeout(flipTimer);
+  }
+  isFlipping.value = true;
+  flipTimer = setTimeout(() => {
+    isFlipping.value = false;
+    flipTimer = null;
+  }, 420);
+}
+
+watch(
+  () => [props.faceDown, props.card] as const,
+  ([nextFaceDown, nextCard], prev) => {
+    const prevFaceDown = prev?.[0];
+    if (prevFaceDown === true && nextFaceDown === false && nextCard) {
+      triggerFlipReveal();
+    }
+  },
+);
+
+onBeforeUnmount(() => {
+  if (flipTimer) {
+    clearTimeout(flipTimer);
+    flipTimer = null;
+  }
+});
+
 function handleClick() {
   if (props.disabled || !props.interactive) {
     return;
@@ -169,6 +200,7 @@ function handleDoubleClick() {
       'game-card--selected': selected,
       'game-card--locked': locked,
       'game-card--disabled': disabled,
+      'game-card--flipping': isFlipping,
     }"
     :disabled="disabled"
     type="button"
@@ -252,6 +284,22 @@ function handleDoubleClick() {
 
 .game-card--disabled {
   opacity: 0.72;
+}
+
+.game-card--flipping {
+  animation: gameCardFlipReveal 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes gameCardFlipReveal {
+  0% {
+    transform: perspective(720px) rotateY(90deg) scale(0.92);
+  }
+  60% {
+    transform: perspective(720px) rotateY(-8deg) scale(1.04);
+  }
+  100% {
+    transform: perspective(720px) rotateY(0deg) scale(1);
+  }
 }
 
 .game-card__frame,
