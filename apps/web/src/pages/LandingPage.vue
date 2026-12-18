@@ -142,6 +142,31 @@ async function handleCreateRoom() {
   });
 }
 
+async function handleStartPracticeWithBot() {
+  roomActionMessage.value = "";
+
+  if (!authStore.currentUser) {
+    roomActionMessage.value = "请先登录或以游客身份进入，再开始人机陪练。";
+    return;
+  }
+
+  const result = await connectionStore.createRoom(buildRealtimeIdentity(authStore.currentUser), {
+    withBot: true,
+  });
+  if (!result.ok) {
+    roomActionMessage.value = result.message;
+    return;
+  }
+
+  joinRoomCode.value = result.data.roomCode;
+  await router.push({
+    name: "room",
+    params: {
+      roomCode: result.data.roomCode,
+    },
+  });
+}
+
 async function handleRandomMatch() {
   roomActionMessage.value = "";
 
@@ -248,21 +273,33 @@ onMounted(() => {
           </button>
 
           <button
-            class="landing-page__main-button"
+            class="landing-page__main-button landing-page__main-button--bot"
             type="button"
             :disabled="!canEnterRoomFlow"
-            @click="handleCreateRoom"
+            @click="handleStartPracticeWithBot"
           >
-            {{ connectionStore.isConnecting ? "创建中..." : "创建房间" }}
+            <span class="landing-page__bot-tag">AI</span>
+            <span>人机陪练</span>
           </button>
 
-          <button
-            class="landing-page__main-button landing-page__main-button--ghost"
-            type="button"
-            @click="openJoinModal"
-          >
-            加入房间
-          </button>
+          <div class="landing-page__secondary-row">
+            <button
+              class="landing-page__main-button landing-page__main-button--compact"
+              type="button"
+              :disabled="!canEnterRoomFlow"
+              @click="handleCreateRoom"
+            >
+              {{ connectionStore.isConnecting ? "创建中..." : "创建房间" }}
+            </button>
+
+            <button
+              class="landing-page__main-button landing-page__main-button--ghost landing-page__main-button--compact"
+              type="button"
+              @click="openJoinModal"
+            >
+              加入房间
+            </button>
+          </div>
 
           <button
             v-if="!authStore.currentUser"
@@ -653,6 +690,45 @@ onMounted(() => {
 
 .landing-page__main-button--ghost {
   background: rgba(7, 15, 12, 0.72);
+}
+
+.landing-page__main-button--bot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-color: rgba(211, 178, 91, 0.44);
+  background:
+    linear-gradient(180deg, rgba(31, 47, 36, 0.94), rgba(10, 22, 17, 0.96)),
+    rgba(10, 22, 17, 0.96);
+}
+
+.landing-page__bot-tag {
+  display: inline-grid;
+  place-items: center;
+  padding: 3px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(250, 227, 156, 0.48);
+  background: rgba(211, 178, 91, 0.16);
+  color: #fae39c;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  line-height: 1;
+}
+
+.landing-page__secondary-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  width: min(100%, clamp(232px, 40vw, 320px));
+}
+
+.landing-page__main-button--compact {
+  width: 100%;
+  min-height: clamp(44px, 6vh, 52px);
+  padding: 0 12px;
+  font-size: clamp(0.88rem, 2.2vw, 1rem);
 }
 
 .landing-page__guest-entry {

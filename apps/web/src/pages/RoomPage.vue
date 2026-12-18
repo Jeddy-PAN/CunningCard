@@ -23,6 +23,21 @@ const isCopiedNotice = ref(false);
 let copiedTimer: ReturnType<typeof setTimeout> | null = null;
 
 const hasConnectedOpponent = computed(() => roomStore.opponentPlayer?.isConnected ?? false);
+const isOpponentBot = computed(() => Boolean(roomStore.opponentPlayer?.isBot));
+const canAddBot = computed(
+  () =>
+    connectionStore.isConnected &&
+    !roomStore.opponentPlayer &&
+    roomStore.roomStatus !== RoomStatus.Playing &&
+    roomStore.roomStatus !== RoomStatus.Finished,
+);
+const canRemoveBot = computed(
+  () =>
+    connectionStore.isConnected &&
+    isOpponentBot.value &&
+    roomStore.roomStatus !== RoomStatus.Playing &&
+    roomStore.roomStatus !== RoomStatus.Finished,
+);
 const isCountdownOpen = computed(
   () => roomStore.roomStatus === RoomStatus.Readying && (roomStore.startingCountdown ?? 0) > 0,
 );
@@ -105,6 +120,24 @@ function handleCancelStart() {
   connectionStore.sendRoomMessage("client:room.unready", {});
 }
 
+function handleAddBot() {
+  if (!canAddBot.value) {
+    return;
+  }
+
+  roomStore.clearError();
+  connectionStore.sendRoomMessage("client:room.add_bot", {});
+}
+
+function handleRemoveBot() {
+  if (!canRemoveBot.value) {
+    return;
+  }
+
+  roomStore.clearError();
+  connectionStore.sendRoomMessage("client:room.remove_bot", {});
+}
+
 async function handleLeave() {
   connectionStore.leaveRoom();
   await router.push({ name: "landing" });
@@ -184,8 +217,9 @@ onMounted(() => {
           <div v-if="roomStore.opponentPlayer" class="room-page__avatar">
             <img :src="iconUser" alt="" />
           </div>
-          <p class="room-page__nickname">
-            {{ displayName(roomStore.opponentPlayer?.displayName) }}
+          <p class="room-page__nickname room-page__nickname--opponent">
+            <span>{{ displayName(roomStore.opponentPlayer?.displayName) }}</span>
+            <span v-if="isOpponentBot" class="room-page__bot-badge">AI</span>
           </p>
           <div
             class="room-page__status"
@@ -203,6 +237,22 @@ onMounted(() => {
                   : "未准备"
             }}</span>
           </div>
+          <button
+            v-if="canAddBot"
+            class="room-page__bot-action"
+            type="button"
+            @click="handleAddBot"
+          >
+            + 添加 AI 陪练
+          </button>
+          <button
+            v-else-if="canRemoveBot"
+            class="room-page__bot-action room-page__bot-action--remove"
+            type="button"
+            @click="handleRemoveBot"
+          >
+            移除 AI
+          </button>
         </article>
 
         <div class="room-page__vs-badge" aria-hidden="true">VS</div>
@@ -229,6 +279,7 @@ onMounted(() => {
       </section>
 
       <section class="room-page__actions">
+        <p v-if="isOpponentBot" class="room-page__bot-note">人机陪练局 · 不计入正式战绩</p>
         <AppButton
           :disabled="!canToggleReady"
           :label="primaryActionLabel"
@@ -419,11 +470,65 @@ onMounted(() => {
   word-break: break-word;
 }
 
-.room-page__nickname--self {
+.room-page__nickname--self,
+.room-page__nickname--opponent {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+.room-page__bot-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(250, 227, 156, 0.5);
+  background: rgba(211, 178, 91, 0.16);
+  color: #fae39c;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  line-height: 1.2;
+}
+
+.room-page__bot-action {
+  padding: 8px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(211, 178, 91, 0.44);
+  background: linear-gradient(180deg, rgba(31, 52, 40, 0.94), rgba(10, 22, 17, 0.96));
+  color: #fae39c;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 160ms ease, transform 160ms ease, filter 160ms ease;
+}
+
+.room-page__bot-action:hover {
+  transform: translateY(-1px);
+  border-color: rgba(250, 227, 156, 0.7);
+  filter: brightness(1.06);
+}
+
+.room-page__bot-action--remove {
+  padding: 6px 12px;
+  border-color: rgba(242, 239, 232, 0.22);
+  background: rgba(242, 239, 232, 0.06);
+  color: rgba(244, 239, 226, 0.82);
+  font-size: 0.76rem;
+}
+
+.room-page__bot-note {
+  grid-column: 1 / -1;
+  justify-self: center;
+  margin: 0;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(211, 178, 91, 0.26);
+  background: rgba(9, 20, 16, 0.78);
+  color: rgba(243, 216, 141, 0.88);
+  font-size: 0.76rem;
+  font-weight: 700;
 }
 
 .room-page__self-badge {

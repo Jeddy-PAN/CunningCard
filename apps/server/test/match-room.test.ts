@@ -42,15 +42,17 @@ function createMockClient(sessionId: string): MockClient {
   return client as unknown as MockClient;
 }
 
-function createHarness() {
+function createHarness(createOptions?: { withBot?: boolean }) {
   const room = new MatchRoom();
   const handlers = new Map<string, (client: Client, payload?: unknown) => void>();
   const broadcasts: RecordedMessage[] = [];
+  const lifecycleCounts = { locks: 0, unlocks: 0, disconnects: 0 };
   const roomInternal = room as unknown as {
     listing: Record<string, unknown>;
     clients: Client[];
     lock: () => Promise<void>;
     unlock: () => Promise<void>;
+    disconnect: () => Promise<void>;
     onMessage: (type: string, cb: (client: Client, payload?: unknown) => void) => void;
     broadcast: (type: string, payload?: unknown, options?: { except?: Client }) => void;
   };
@@ -58,8 +60,15 @@ function createHarness() {
   room.roomId = "TESTRM1";
   roomInternal.listing = {};
   roomInternal.clients = [];
-  roomInternal.lock = async () => {};
-  roomInternal.unlock = async () => {};
+  roomInternal.lock = async () => {
+    lifecycleCounts.locks += 1;
+  };
+  roomInternal.unlock = async () => {
+    lifecycleCounts.unlocks += 1;
+  };
+  roomInternal.disconnect = async () => {
+    lifecycleCounts.disconnects += 1;
+  };
   roomInternal.onMessage = (type, cb) => {
     handlers.set(type, cb);
   };
@@ -73,7 +82,7 @@ function createHarness() {
     }
   };
 
-  room.onCreate({ roomCode: "TEST01" });
+  room.onCreate({ roomCode: "TEST01", ...createOptions });
 
   function getLatestSnapshot(): RoomState {
     for (let i = broadcasts.length - 1; i >= 0; i -= 1) {
@@ -90,7 +99,7 @@ function createHarness() {
     handler(client, payload);
   }
 
-  return { room, roomInternal, handlers, broadcasts, getLatestSnapshot, dispatch };
+  return { room, roomInternal, lifecycleCounts, handlers, broadcasts, getLatestSnapshot, dispatch };
 }
 
 function guestCookieHeader(guestId: string, nickname: string) {
@@ -365,5 +374,155 @@ describe("MatchRoom state machine & security", () => {
         (chipsA === 20 && chipsB === 1980) ||
         (chipsA === 0 && chipsB === 2000),
     );
+  });
+
+  it("supports adding/removing AI opponent in room and locks/unlocks seat appropriately", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+
+    const { room, roomInternal, lifecycleCounts, getLatestSnapshot, dispatch } = createHarness();
+    roomsToDispose.push(room);
+
+    const clientA = createMockClient("sess-bot-add-a");
+    const credA = guestCookieHeader("g-bot-add-a", "SoloPlayer");
+    const authA = await room.onAuth(clientA, {}, { headers: { cookie: credA.cookie } });
+    roomInternal.clients.push(clientA);
+    room.onJoin(clientA, {}, authA);
+
+    dispatch("client:room.add_bot", clientA);
+    let snap = getLatestSnapshot();
+    assert.equal(snap.players.length, 2);
+    const botPlayer = snap.players.find((p) => p.isBot);
+    assert.ok(botPlayer);
+    assert.equal(botPlayer.isReady, true);
+    assert.equal(lifecycleCounts.locks, 1);
+
+    dispatch("client:room.remove_bot", clientA);
+    snap = getLatestSnapshot();
+    assert.equal(snap.players.length, 1);
+    assert.equal(snap.players.some((p) => p.isBot), false);
+    assert.equal(lifecycleCounts.unlocks, 1);
+
+    dispatch("client:room.add_bot", clientA);
+    dispatch("client:room.ready", clientA);
+    t.mock.timers.tick(3000);
+
+    snap = getLatestSnapshot();
+    assert.equal(snap.roomStatus, RoomStatus.Playing);
+
+    clientA.sent.length = 0;
+    dispatch("client:room.remove_bot", clientA);
+    const removeErr = clientA.sent.find((m) => m.type === "server:error");
+    assert.equal((removeErr?.payload as { code?: ErrorCode })?.code, ErrorCode.InvalidPhase);
+  });
+
+  it("auto-joins bot with withBot, plays rounds automatically, supports AI rematch, and skips DB persistence", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+    const persistErrors: unknown[] = [];
+    t.mock.method(console, "error", (...args: unknown[]) => {
+      persistErrors.push(args);
+    });
+
+    const { room, roomInternal, lifecycleCounts, getLatestSnapshot, dispatch } = createHarness({
+      withBot: true,
+    });
+    roomsToDispose.push(room);
+
+    const clientA = createMockClient("sess-bot-play-a");
+    const credA = guestCookieHeader("g-bot-play-a", "HumanTester");
+    const authA = await room.onAuth(clientA, {}, { headers: { cookie: credA.cookie } });
+    roomInternal.clients.push(clientA);
+    room.onJoin(clientA, { withBot: true }, authA);
+
+    let snap = getLatestSnapshot();
+    assert.equal(snap.players.length, 2);
+    assert.equal(snap.players.find((p) => p.isBot)?.isReady, true);
+
+    dispatch("client:room.ready", clientA);
+    t.mock.timers.tick(3000);
+    t.mock.timers.tick(800);
+
+    snap = getLatestSnapshot();
+    assert.equal(snap.game?.phase, RoundPhase.Declare);
+    assert.ok(snap.game?.players.find((p) => p.seat === PlayerSeat.B)?.declaredType);
+
+    dispatch("client:game.declare", clientA, { declareType: DeclareType.Mixed });
+    t.mock.timers.tick(800);
+
+    snap = getLatestSnapshot();
+    assert.equal(snap.game?.phase, RoundPhase.Select);
+    assert.equal(snap.game?.players.find((p) => p.seat === PlayerSeat.B)?.selectedCardLocked, true);
+
+    dispatch("client:game.select_card", clientA, { selectedCardIndex: 0 });
+    snap = getLatestSnapshot();
+    assert.equal(snap.game?.phase, RoundPhase.Betting);
+
+    // Finish the betting round cleanly even if AI acts first with a raise/check
+    for (let step = 0; step < 6; step += 1) {
+      t.mock.timers.tick(800);
+      snap = getLatestSnapshot();
+      if (snap.game?.phase !== RoundPhase.Betting) {
+        break;
+      }
+      if (snap.game.currentTurnSeat === PlayerSeat.A) {
+        const pA = snap.game.players.find((p) => p.seat === PlayerSeat.A)!;
+        const pB = snap.game.players.find((p) => p.seat === PlayerSeat.B)!;
+        if (pA.currentBet < pB.currentBet) {
+          dispatch("client:game.call", clientA);
+        } else {
+          dispatch("client:game.check", clientA);
+        }
+      }
+    }
+
+    snap = getLatestSnapshot();
+    assert.ok(
+      snap.game?.phase === RoundPhase.RoundSettled ||
+        snap.game?.phase === RoundPhase.MatchFinished,
+      `Expected settled or finished phase, got ${snap.game?.phase}`,
+    );
+
+    // Force match end by folding or direct quit -> AI skips persistence & supports rematch
+    if (snap.game?.phase === RoundPhase.RoundSettled) {
+      t.mock.timers.tick(3000);
+      const internalGame = (
+        room as unknown as {
+          gameState: { players: Array<{ seat: PlayerSeat; chips: number }>; phase: RoundPhase };
+        }
+      ).gameState;
+      internalGame.players.find((p) => p.seat === PlayerSeat.A)!.chips = 0;
+      (room as unknown as { finishMatch: () => void }).finishMatch();
+    }
+
+    snap = getLatestSnapshot();
+    assert.equal(snap.game?.phase, RoundPhase.MatchFinished);
+    assert.equal(
+      (room as unknown as { matchIncludedBot: boolean; hasPersistedMatchResult: boolean })
+        .matchIncludedBot,
+      true,
+    );
+    assert.equal(
+      (room as unknown as { hasPersistedMatchResult: boolean }).hasPersistedMatchResult,
+      true,
+    );
+    assert.equal(persistErrors.length, 0);
+
+    // Human requests rematch -> AI automatically confirms rematch
+    dispatch("client:game.rematch", clientA);
+    t.mock.timers.tick(800);
+    snap = getLatestSnapshot();
+    assert.equal(snap.roomStatus, RoomStatus.Playing);
+    assert.equal(snap.game?.roundNumber, 1);
+
+    // Leaving room cleans up virtual bot player & disposes empty bot room
+    roomInternal.clients = [];
+    const internal = room as unknown as {
+      players: Map<string, { sessionId: string; isBot?: boolean }>;
+      finalizePlayerLeave: (player: unknown) => void;
+    };
+    const humanRuntime = internal.players.get(clientA.sessionId);
+    assert.ok(humanRuntime);
+    internal.finalizePlayerLeave(humanRuntime);
+    assert.equal(internal.players.size, 0);
+    assert.equal(lifecycleCounts.disconnects, 1);
   });
 });

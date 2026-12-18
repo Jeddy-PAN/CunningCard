@@ -35,6 +35,7 @@ export function normalizeRoomState(rawState: {
     displayName: string;
     isConnected: boolean;
     isReady: boolean;
+    isBot?: boolean;
   }>;
   game?: RoomState["game"];
   rematch?: RoomState["rematch"];
@@ -50,6 +51,7 @@ export function normalizeRoomState(rawState: {
       displayName: player.displayName,
       isConnected: player.isConnected,
       isReady: player.isReady,
+      isBot: Boolean(player.isBot),
     })),
     game: rawState.game
       ? {

@@ -84,6 +84,26 @@ V1.0 实时协议遵循以下原则：
 {}
 ```
 
+#### 5. `client:room.add_bot`
+
+在等待/准备阶段且对手席位为空时，向房间添加内置均衡 AI 对手（同时锁定房间防止其他真人加入；也可在创建房间 `JoinOptions` 中携带 `withBot: true` 自动落座准备）。
+
+载荷：
+
+```json
+{}
+```
+
+#### 6. `client:room.remove_bot`
+
+在开局前将已入座的 AI 对手移出房间，重置本方准备状态并解锁房间席位。
+
+载荷：
+
+```json
+{}
+```
+
 ### 服务端下发事件
 
 #### 0. `server:room.snapshot`
@@ -375,6 +395,7 @@ type PlayerState = {
   displayName: string
   isConnected: boolean
   isReady: boolean
+  isBot?: boolean
 }
 ```
 

@@ -385,6 +385,7 @@ const settlementChallengeReveal = computed(() => {
       :local-chips="localGamePlayer?.chips ?? '-'"
       :opponent-chips="opponentGamePlayer?.chips ?? '-'"
       :local-rematch-requested="localRematchRequested"
+      :is-bot-match="Boolean(roomStore.opponentPlayer?.isBot)"
       :challenge-reveal="settlementChallengeReveal"
       @request-rematch="handleRequestRematch"
       @cancel-rematch="handleCancelRematch"

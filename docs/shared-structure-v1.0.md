@@ -282,6 +282,7 @@ type RoomPlayer = {
   displayName: string
   isConnected: boolean
   isReady: boolean
+  isBot?: boolean
 }
 ```
 
@@ -466,6 +467,8 @@ type ClientEventMap = {
   "client:room.ready": {}
   "client:room.unready": {}
   "client:room.leave": {}
+  "client:room.add_bot": {}
+  "client:room.remove_bot": {}
   "client:game.declare_and_select": DeclareAndSelectPayload
   "client:game.declare": DeclarePayload
   "client:game.select_card": SelectCardPayload

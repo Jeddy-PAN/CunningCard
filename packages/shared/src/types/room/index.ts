@@ -10,6 +10,7 @@ export type RoomPlayer = {
   displayName: string;
   isConnected: boolean;
   isReady: boolean;
+  isBot?: boolean;
 };
 
 export type RematchState = {

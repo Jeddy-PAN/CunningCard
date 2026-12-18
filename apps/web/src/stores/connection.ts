@@ -671,7 +671,10 @@ export const useConnectionStore = defineStore("connection", () => {
     } satisfies RoomState);
   }
 
-  async function createRoom(identity: RoomJoinIdentity): Promise<ActionResult<{ roomCode: string }>> {
+  async function createRoom(
+    identity: RoomJoinIdentity,
+    options?: { withBot?: boolean },
+  ): Promise<ActionResult<{ roomCode: string }>> {
     const roomStore = useRoomStore();
     isConnecting.value = true;
     roomStore.clearError();
@@ -683,6 +686,7 @@ export const useConnectionStore = defineStore("connection", () => {
       const nextRoom = await ensureClient().create("match", {
         ...identity,
         roomCode,
+        withBot: Boolean(options?.withBot),
       });
       bindRoom(nextRoom);
       seedRoomState(roomCode);

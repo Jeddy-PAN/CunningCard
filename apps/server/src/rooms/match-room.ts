@@ -39,6 +39,13 @@ import { authTokens } from "../modules/auth/auth.tokens.js";
 import { MatchRoomState } from "../schemas/match-room-state.js";
 import { prisma } from "../services/prisma.js";
 import {
+  BOT_DISPLAY_NAME,
+  decideBotBettingAction,
+  decideBotDeclare,
+  decideBotRebuildHand,
+  decideBotSelectCard,
+} from "./ai-opponent.js";
+import {
   buildRoomCode,
   calculateEffectiveMaxRaise,
   compareCards,
@@ -56,6 +63,7 @@ type JoinOptions = {
   displayName?: string;
   identityType?: IdentityType;
   roomCode?: string;
+  withBot?: boolean;
 };
 
 type RoomAuthIdentity = {
@@ -106,12 +114,17 @@ export class MatchRoom extends Room<MatchRoomState> {
   private pendingRoundNextFirstSeat: PlayerSeat | null = null;
   private matchStartedAt: Date | null = null;
   private hasPersistedMatchResult = false;
+  private autoAddBotOnJoin = false;
+  private matchIncludedBot = false;
+  private readonly botTimers = new Set<ReturnType<typeof setTimeout>>();
+  private botActionDelayMs = 750;
 
   onCreate(options: JoinOptions) {
     const state = new MatchRoomState();
     state.roomId = this.roomId;
     state.roomCode = options.roomCode?.trim().toUpperCase() || buildRoomCode(this.roomId);
     state.roomStatus = RoomStatus.Waiting;
+    this.autoAddBotOnJoin = Boolean(options.withBot);
 
     this.setState(state);
     this.maxClients = 2;
@@ -122,6 +135,8 @@ export class MatchRoom extends Room<MatchRoomState> {
     this.onMessage("client:room.ready", (client) => this.handleReady(client));
     this.onMessage("client:room.unready", (client) => this.handleUnready(client));
     this.onMessage("client:room.leave", (client) => client.leave());
+    this.onMessage("client:room.add_bot", (client) => this.handleAddBot(client));
+    this.onMessage("client:room.remove_bot", (client) => this.handleRemoveBot(client));
     this.onMessage("client:game.declare_and_select", (client, payload) =>
       this.handleDeclareAndSelect(client, payload),
     );
@@ -229,6 +244,11 @@ export class MatchRoom extends Room<MatchRoomState> {
     );
 
     console.log(`[room:${this.roomId}] player joined: ${client.sessionId} (${seat})`);
+
+    if (this.autoAddBotOnJoin && this.players.size === 1 && !this.getBotPlayer()) {
+      this.autoAddBotOnJoin = false;
+      this.addBotPlayer();
+    }
   }
 
   async onLeave(client: Client, consented?: boolean) {
@@ -255,6 +275,7 @@ export class MatchRoom extends Room<MatchRoomState> {
     this.clearStartCountdown();
     this.clearRoundTransition();
     this.clearPhaseCountdown();
+    this.clearBotTimers();
     const reconnectTimeoutSeconds =
       this.gameState && this.state.roomStatus === RoomStatus.Playing
         ? RECONNECT_TIMEOUT_SEC
@@ -293,6 +314,7 @@ export class MatchRoom extends Room<MatchRoomState> {
     this.clearStartCountdown();
     this.clearRoundTransition();
     this.clearPhaseCountdown();
+    this.clearBotTimers();
     this.clearAllReconnectCountdowns();
     this.clearAllPlayerCleanupTimeouts();
   }
@@ -386,6 +408,110 @@ export class MatchRoom extends Room<MatchRoomState> {
 
     this.syncRoomStatus();
     this.broadcastRoomSnapshot();
+  }
+
+  private handleAddBot(client: Client) {
+    const player = this.getPlayerBySessionId(client.sessionId);
+    if (!player) {
+      return;
+    }
+
+    if (
+      (this.state.roomStatus !== RoomStatus.Waiting &&
+        this.state.roomStatus !== RoomStatus.Readying) ||
+      this.gameState
+    ) {
+      this.sendServerError(
+        client,
+        ErrorCode.InvalidPhase,
+        "Cannot add AI opponent during or after a match.",
+      );
+      return;
+    }
+
+    if (this.getBotPlayer() || this.players.size >= 2) {
+      this.sendServerError(client, ErrorCode.RoomFull, "Room is already full.");
+      return;
+    }
+
+    this.addBotPlayer();
+  }
+
+  private handleRemoveBot(client: Client) {
+    const player = this.getPlayerBySessionId(client.sessionId);
+    if (!player) {
+      return;
+    }
+
+    if (
+      (this.state.roomStatus !== RoomStatus.Waiting &&
+        this.state.roomStatus !== RoomStatus.Readying) ||
+      this.gameState
+    ) {
+      this.sendServerError(
+        client,
+        ErrorCode.InvalidPhase,
+        "Cannot remove AI opponent during or after a match.",
+      );
+      return;
+    }
+
+    const bot = this.getBotPlayer();
+    if (!bot) {
+      this.sendServerError(client, ErrorCode.InvalidPhase, "No AI opponent is in the room.");
+      return;
+    }
+
+    this.clearStartCountdown();
+    this.clearBotTimers();
+    this.players.delete(bot.sessionId);
+    this.privateStates.delete(bot.sessionId);
+
+    for (const remaining of this.players.values()) {
+      if (remaining.isReady) {
+        remaining.isReady = false;
+        this.broadcast("server:room.ready_changed", {
+          seat: remaining.seat,
+          isReady: false,
+        } satisfies ServerEventMap["server:room.ready_changed"]);
+      }
+    }
+
+    void this.unlock();
+    this.syncRoomStatus();
+    this.broadcast("server:room.player_left", {
+      seat: bot.seat,
+      displayName: bot.displayName,
+    } satisfies ServerEventMap["server:room.player_left"]);
+    this.broadcastRoomSnapshot();
+  }
+
+  private addBotPlayer() {
+    const seat = this.getAvailableSeat();
+    if (!seat || this.getBotPlayer()) {
+      return;
+    }
+
+    const botPlayer: RuntimePlayer = {
+      sessionId: `bot-seat-${seat}`,
+      seat,
+      authId: null,
+      identityType: IdentityType.Guest,
+      displayName: BOT_DISPLAY_NAME,
+      isConnected: true,
+      isReady: true,
+      isBot: true,
+    };
+
+    this.players.set(botPlayer.sessionId, botPlayer);
+    void this.lock();
+    this.syncRoomStatus();
+    this.broadcastRoomSnapshot();
+    this.broadcast("server:room.player_joined", {
+      seat,
+      displayName: botPlayer.displayName,
+    } satisfies ServerEventMap["server:room.player_joined"]);
+    this.tryStartCountdown();
   }
 
   private handleDeclareAndSelect(client: Client, payload: DeclareAndSelectPayload) {
@@ -583,21 +709,33 @@ export class MatchRoom extends Room<MatchRoomState> {
       return;
     }
 
+    this.executeChallenge(context, client);
+  }
+
+  private executeChallenge(context: ActingContext, client?: Client) {
+    if (!this.gameState) {
+      return;
+    }
+
     const { actingPlayer, opponentPlayer } = context;
 
     if (actingPlayer.challengeCountLeft <= 0) {
-      this.sendServerError(client, ErrorCode.ChallengeNotAllowed, "No challenge chances left.");
+      if (client) {
+        this.sendServerError(client, ErrorCode.ChallengeNotAllowed, "No challenge chances left.");
+      }
       return;
     }
 
     const diff = opponentPlayer.currentBet - actingPlayer.currentBet;
     if (diff > 0) {
       if (!this.canAfford(actingPlayer, diff)) {
-        this.sendServerError(
-          client,
-          ErrorCode.InsufficientChips,
-          "Not enough chips to call before challenge.",
-        );
+        if (client) {
+          this.sendServerError(
+            client,
+            ErrorCode.InsufficientChips,
+            "Not enough chips to call before challenge.",
+          );
+        }
         return;
       }
 
@@ -616,7 +754,9 @@ export class MatchRoom extends Room<MatchRoomState> {
 
     const opponentPrivateState = this.getPrivateStateBySeat(opponentPlayer.seat);
     if (!opponentPrivateState || !opponentPlayer.declaredType) {
-      this.sendServerError(client, ErrorCode.ChallengeNotAllowed, "Challenge target is invalid.");
+      if (client) {
+        this.sendServerError(client, ErrorCode.ChallengeNotAllowed, "Challenge target is invalid.");
+      }
       return;
     }
 
@@ -737,6 +877,24 @@ export class MatchRoom extends Room<MatchRoomState> {
 
     if (this.rematchRequestedSeats.size < 2) {
       this.broadcast("server:game.rematch_waiting", {});
+      const bot = this.getBotPlayer();
+      if (bot && !this.rematchRequestedSeats.has(bot.seat)) {
+        this.scheduleBotAction(this.botActionDelayMs, () => {
+          if (
+            !this.gameState ||
+            this.gameState.phase !== RoundPhase.MatchFinished ||
+            this.rematchRequestedSeats.size !== 1 ||
+            this.getBotPlayer()?.seat !== bot.seat ||
+            this.rematchRequestedSeats.has(bot.seat)
+          ) {
+            return;
+          }
+
+          this.rematchRequestedSeats.add(bot.seat);
+          this.broadcast("server:game.rematch_confirmed", {});
+          this.startRematch();
+        });
+      }
       return;
     }
 
@@ -964,6 +1122,8 @@ export class MatchRoom extends Room<MatchRoomState> {
     this.pendingRoundNextFirstSeat = null;
     this.matchStartedAt = new Date();
     this.hasPersistedMatchResult = false;
+    this.matchIncludedBot = this.hasBotPlayer();
+    this.clearBotTimers();
     this.privateStates.clear();
 
     const firstSeatThisRound = Math.random() > 0.5 ? PlayerSeat.A : PlayerSeat.B;
@@ -1044,6 +1204,7 @@ export class MatchRoom extends Room<MatchRoomState> {
       this.startPhaseCountdown(REBUILD_HAND_TIMEOUT_SEC, () => {
         this.autoResolvePendingRebuild();
       });
+      this.scheduleBotTurnIfNeeded();
       return;
     }
 
@@ -1106,6 +1267,7 @@ export class MatchRoom extends Room<MatchRoomState> {
     this.startPhaseCountdown(DECLARE_TIMEOUT_SEC, () => {
       this.autoResolveDeclareSelections();
     });
+    this.scheduleBotTurnIfNeeded();
   }
 
   private refillHandToTwo(privateState: GamePrivateState) {
@@ -1218,6 +1380,7 @@ export class MatchRoom extends Room<MatchRoomState> {
     this.startPhaseCountdown(SELECT_CARD_TIMEOUT_SEC, () => {
       this.autoResolveCardSelections();
     });
+    this.scheduleBotTurnIfNeeded();
   }
 
   private applySelectCard(seat: PlayerSeat, selectedCardIndex: 0 | 1) {
@@ -1279,6 +1442,7 @@ export class MatchRoom extends Room<MatchRoomState> {
     this.setCurrentTurn(this.gameState.firstSeatThisRound);
     this.broadcast("server:game.betting_started", {});
     this.startBettingTurnCountdown();
+    this.scheduleBotTurnIfNeeded();
   }
 
   private startBettingTurnCountdown() {
@@ -1330,6 +1494,7 @@ export class MatchRoom extends Room<MatchRoomState> {
     this.gameState.currentTurnSeat = context.opponentPlayer.seat;
     this.broadcastRoomSnapshot();
     this.startBettingTurnCountdown();
+    this.scheduleBotTurnIfNeeded();
   }
 
   private applyCall(context: ActingContext) {
@@ -1371,6 +1536,7 @@ export class MatchRoom extends Room<MatchRoomState> {
     this.broadcastActionApplied(context.actingPlayer.seat, PlayerActionType.Raise, raiseAmount);
     this.broadcastRoomSnapshot();
     this.startBettingTurnCountdown();
+    this.scheduleBotTurnIfNeeded();
   }
 
   private applyFold(context: ActingContext) {
@@ -1537,6 +1703,7 @@ export class MatchRoom extends Room<MatchRoomState> {
       this.startPhaseCountdown(REBUILD_HAND_TIMEOUT_SEC, () => {
         this.autoResolvePendingRebuild();
       });
+      this.scheduleBotTurnIfNeeded();
       return;
     }
 
@@ -1601,6 +1768,11 @@ export class MatchRoom extends Room<MatchRoomState> {
 
   private async persistMatchResult(endReason: MatchEndReason) {
     if (!this.gameState || this.hasPersistedMatchResult) {
+      return;
+    }
+
+    if (this.matchIncludedBot || this.hasBotPlayer()) {
+      this.hasPersistedMatchResult = true;
       return;
     }
 
@@ -1760,6 +1932,8 @@ export class MatchRoom extends Room<MatchRoomState> {
     this.pendingRoundNextFirstSeat = null;
     this.matchStartedAt = new Date();
     this.hasPersistedMatchResult = false;
+    this.matchIncludedBot = this.hasBotPlayer();
+    this.clearBotTimers();
     this.state.roomStatus = RoomStatus.Playing;
 
     const firstSeatThisRound = Math.random() > 0.5 ? PlayerSeat.A : PlayerSeat.B;
@@ -1998,6 +2172,7 @@ export class MatchRoom extends Room<MatchRoomState> {
   private resetMatchContext() {
     this.clearPhaseCountdown();
     this.clearRoundTransition();
+    this.clearBotTimers();
     this.clearAllReconnectCountdowns();
     this.clearAllPlayerCleanupTimeouts();
     this.gameState = null;
@@ -2008,6 +2183,7 @@ export class MatchRoom extends Room<MatchRoomState> {
     this.pendingRoundNextFirstSeat = null;
     this.matchStartedAt = null;
     this.hasPersistedMatchResult = false;
+    this.matchIncludedBot = false;
     this.privateStates.clear();
   }
 
@@ -2063,6 +2239,7 @@ export class MatchRoom extends Room<MatchRoomState> {
 
     if (this.disconnectedSeats.size === 0) {
       this.resumePausedFlow();
+      this.scheduleBotTurnIfNeeded();
     }
   }
 
@@ -2150,14 +2327,29 @@ export class MatchRoom extends Room<MatchRoomState> {
     this.clearStartCountdown();
     this.clearRoundTransition();
     this.clearPhaseCountdown();
+    this.clearBotTimers();
     this.clearReconnectCountdownForSeat(player.seat);
     this.clearPlayerCleanupTimeout(player.seat);
     this.rematchRequestedSeats.delete(player.seat);
 
+    if (this.players.size > 0 && Array.from(this.players.values()).every((item) => item.isBot)) {
+      for (const bot of Array.from(this.players.values())) {
+        this.players.delete(bot.sessionId);
+        this.privateStates.delete(bot.sessionId);
+      }
+      this.resetMatchContext();
+      this.state.roomStatus = RoomStatus.Waiting;
+      void this.unlock();
+      if (this.clients.length === 0) {
+        void this.disconnect();
+      }
+      return;
+    }
+
     if (this.players.size < 2) {
       this.resetMatchContext();
       this.state.roomStatus = RoomStatus.Waiting;
-      this.unlock();
+      void this.unlock();
     }
 
     this.syncRoomStatus();
@@ -2167,6 +2359,174 @@ export class MatchRoom extends Room<MatchRoomState> {
       displayName: player.displayName,
     } satisfies ServerEventMap["server:room.player_left"]);
     this.broadcastRoomSnapshot();
+  }
+
+  private getBotPlayer() {
+    return Array.from(this.players.values()).find((player) => player.isBot) ?? null;
+  }
+
+  private hasBotPlayer() {
+    return Boolean(this.getBotPlayer());
+  }
+
+  private scheduleBotAction(delayMs: number, action: () => void) {
+    const timer = setTimeout(() => {
+      this.botTimers.delete(timer);
+      action();
+    }, delayMs);
+    this.botTimers.add(timer);
+  }
+
+  private clearBotTimers() {
+    for (const timer of this.botTimers) {
+      clearTimeout(timer);
+    }
+    this.botTimers.clear();
+  }
+
+  private scheduleBotTurnIfNeeded() {
+    if (!this.gameState || this.disconnectedSeats.size > 0) {
+      return;
+    }
+
+    const bot = this.getBotPlayer();
+    if (!bot) {
+      return;
+    }
+
+    const botGamePlayer = this.getGamePlayerState(bot.seat);
+    if (!botGamePlayer) {
+      return;
+    }
+
+    const roundNumber = this.gameState.roundNumber;
+    const matchId = this.gameState.matchId;
+
+    if (this.gameState.phase === RoundPhase.Dealing && this.gameState.currentTurnSeat === bot.seat) {
+      this.scheduleBotAction(this.botActionDelayMs, () => {
+        if (
+          !this.gameState ||
+          this.disconnectedSeats.size > 0 ||
+          this.gameState.matchId !== matchId ||
+          this.gameState.phase !== RoundPhase.Dealing ||
+          this.gameState.currentTurnSeat !== bot.seat
+        ) {
+          return;
+        }
+
+        const privateState = this.getPrivateStateBySeat(bot.seat);
+        if (!privateState || !privateState.isAwaitingHandRebuild) {
+          return;
+        }
+
+        const indexes = decideBotRebuildHand(
+          privateState.rebuildSelectableCards,
+          privateState.rebuildKeepCount,
+        );
+        this.resolveRebuildSelection(bot.seat, indexes);
+        this.advanceAfterRebuildSelection();
+      });
+      return;
+    }
+
+    if (this.gameState.phase === RoundPhase.Declare && !botGamePlayer.declaredType) {
+      this.scheduleBotAction(this.botActionDelayMs, () => {
+        if (
+          !this.gameState ||
+          this.disconnectedSeats.size > 0 ||
+          this.gameState.matchId !== matchId ||
+          this.gameState.roundNumber !== roundNumber ||
+          this.gameState.phase !== RoundPhase.Declare
+        ) {
+          return;
+        }
+
+        const currentBot = this.getGamePlayerState(bot.seat);
+        const privateState = this.getPrivateStateBySeat(bot.seat);
+        if (!currentBot || currentBot.declaredType || !privateState) {
+          return;
+        }
+
+        const declareType = decideBotDeclare(privateState.handCards);
+        this.applyDeclare(bot.seat, declareType);
+      });
+      return;
+    }
+
+    if (this.gameState.phase === RoundPhase.Select && !botGamePlayer.selectedCardLocked) {
+      this.scheduleBotAction(this.botActionDelayMs, () => {
+        if (
+          !this.gameState ||
+          this.disconnectedSeats.size > 0 ||
+          this.gameState.matchId !== matchId ||
+          this.gameState.roundNumber !== roundNumber ||
+          this.gameState.phase !== RoundPhase.Select
+        ) {
+          return;
+        }
+
+        const currentBot = this.getGamePlayerState(bot.seat);
+        const opponent = this.getGamePlayerState(getOpponentSeat(bot.seat));
+        const privateState = this.getPrivateStateBySeat(bot.seat);
+        if (!currentBot || currentBot.selectedCardLocked || !privateState) {
+          return;
+        }
+
+        const selectedCardIndex = decideBotSelectCard(
+          privateState.handCards,
+          opponent?.declaredType ?? null,
+        );
+        this.applySelectCard(bot.seat, selectedCardIndex);
+      });
+      return;
+    }
+
+    if (this.gameState.phase === RoundPhase.Betting && this.gameState.currentTurnSeat === bot.seat) {
+      this.scheduleBotAction(this.botActionDelayMs, () => {
+        if (
+          !this.gameState ||
+          this.disconnectedSeats.size > 0 ||
+          this.gameState.matchId !== matchId ||
+          this.gameState.roundNumber !== roundNumber
+        ) {
+          return;
+        }
+
+        const context = this.getActingContextBySeat(bot.seat);
+        if (!context) {
+          return;
+        }
+
+        const privateState = this.getPrivateStateBySeat(bot.seat);
+        const selectedCard =
+          privateState && privateState.selectedCardIndex !== null
+            ? (privateState.handCards[privateState.selectedCardIndex] ?? null)
+            : null;
+        const decision = decideBotBettingAction({
+          actingPlayer: context.actingPlayer,
+          opponentPlayer: context.opponentPlayer,
+          pot: this.gameState.pot,
+          selectedCard,
+        });
+
+        switch (decision.type) {
+          case "CHECK":
+            this.applyCheck(context);
+            return;
+          case "CALL":
+            this.applyCall(context);
+            return;
+          case "RAISE":
+            this.applyRaise(context, decision.amount);
+            return;
+          case "CHALLENGE":
+            this.executeChallenge(context);
+            return;
+          case "FOLD":
+            this.applyFold(context);
+        }
+      });
+    }
   }
   private broadcastRoomSnapshot() {
     this.broadcast("server:room.snapshot", {

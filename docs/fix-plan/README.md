@@ -53,6 +53,7 @@
 | **Phase 3** | **P2** | 房间健壮性、并发边界与鉴权安全加固 | 5 | 否 | **已完成** | [phase-3-stability-security.md](./phase-3-stability-security.md) |
 | **Phase 4** | **P3** | 自动化测试、日志体验与工程化清理 | 4 | 否 | **已完成** | [phase-4-engineering-polish.md](./phase-4-engineering-polish.md) |
 | **Phase 5** | **UI/UX** | 前端黑金扑克牌桌 UI 重构与双端布局验收 | - | 否 | **已完成** | 见下方 Phase 5 交付摘要 |
+| **Phase 6** | **Feature** | 内置均衡型 AI 陪练对手与双入口接入 | - | **是** | **已完成** | 见下方 Phase 6 交付摘要 |
 
 ### Phase 5 交付摘要（黑金扑克牌桌 UI 重构）
 
@@ -60,6 +61,13 @@
 - **实体牌桌重构（`GamePage`）**：采用响应式 CSS 椭圆牌桌（深棕皮革边栏 + 金线内圈 + 墨绿绒面 + 中心水印），锁定 `100dvh` 无滚动；左侧陈列堆叠牌库与可点击公开弃牌堆，右侧展示对手行动提示气泡，避免与中央筹码区重叠。
 - **筹码与桌位组件化**：新增 3D 矢量筹码组件 `PokerChipStack.vue` 与桌位铭牌组件 `GameSeatBadge.vue`（展示先手标识、剩余质疑次数宝石与倒计时环）；加注操作采用横向滑动条浮层（支持 `1/2 底池`、`All-in`、`-`/`+` 微调与单行确认按钮）。
 - **双端实测验收**：已完成 `vue-tsc` + `vite build` 与桌面端（`1280x800`）、移动端（`390x844`）联机浏览器视觉与交互验收。
+
+### Phase 6 交付摘要（内置均衡型 AI 陪练对手）
+
+- **共享协议与类型**：在 `packages/shared` 为 `RoomPlayer` 扩展 `isBot?: boolean`，并在实时协议 `ClientEventMap` 中新增 `client:room.add_bot` 与 `client:room.remove_bot`。
+- **AI 决策引擎与房间托管**：新增 `apps/server/src/rooms/ai-opponent.ts`（覆盖真实宣称+适度诈唬、`2 > A` 选牌权重、有效筹码上限内加注/过牌/跟注/质疑/弃牌，以及 4 选 2 手牌重构）；在 `MatchRoom` 接入 `withBot` 自动入座、等待期添删 AI 与席位锁/解锁、自动再来一局确认、空房清理，以及跳过 `MatchRecord` / `UserGameStats` 持久化。
+- **前端双入口接入**：在 `LandingPage` 增加 `AI 人机陪练` 一键开房入口，在 `RoomPage` 对手空位增加 `+ 添加 AI 陪练` / `移除 AI` 控制，并在房间与整局结算浮层展示 `"人机陪练局 · 不计入正式战绩"` 标识。
+- **测试与联机验收**：新增 `ai-opponent.test.ts` 与 `MatchRoom` AI 流程单测（服务端 4 套件 18/18 全过、`vue-tsc` + `vite build` 通过），并通过桌面端与移动端浏览器完整实测多回合 AI 对局及数据库零落盘校验。
 
 ---
 

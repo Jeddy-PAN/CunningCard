@@ -11,6 +11,7 @@ defineProps<{
   localChips: number | string;
   opponentChips: number | string;
   localRematchRequested: boolean;
+  isBotMatch?: boolean;
   challengeReveal?: ChallengeRevealNotice | null;
 }>();
 
@@ -26,6 +27,7 @@ const emit = defineEmits<{
     <div class="game-settlement-modal">
       <p class="game-settlement-modal__title">{{ settlementTitle }}</p>
       <p class="game-settlement-modal__hint">{{ settlementHint }}</p>
+      <p v-if="isBotMatch" class="game-settlement-modal__bot-note">人机陪练局 · 不计入正式战绩</p>
 
       <div class="game-settlement-modal__grid">
         <article>
@@ -99,6 +101,18 @@ const emit = defineEmits<{
   margin: 8px 0 0;
   color: rgba(242, 239, 232, 0.78);
   font-size: 0.9rem;
+}
+
+.game-settlement-modal__bot-note {
+  display: inline-block;
+  margin: 10px auto 0;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(211, 178, 91, 0.24);
+  background: rgba(211, 178, 91, 0.08);
+  color: rgba(243, 216, 141, 0.86);
+  font-size: 0.74rem;
+  font-weight: 700;
 }
 
 .game-settlement-modal__grid {
