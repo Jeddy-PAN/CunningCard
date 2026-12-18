@@ -54,8 +54,17 @@ export function normalizeRoomState(rawState: {
     game: rawState.game
       ? {
           ...rawState.game,
+          discardCards: Array.isArray(rawState.game.discardCards)
+            ? [...rawState.game.discardCards]
+            : [],
           players: Array.from(rawState.game.players, (player) => ({ ...player })),
           revealedSelectedCards: { ...rawState.game.revealedSelectedCards },
+          revealedChallengeHand: rawState.game.revealedChallengeHand
+            ? {
+                ...rawState.game.revealedChallengeHand,
+                handCards: [...rawState.game.revealedChallengeHand.handCards],
+              }
+            : null,
         }
       : null,
     rematch: rawState.rematch
@@ -69,6 +78,10 @@ export function normalizeRoomState(rawState: {
 
 export function toRealtimeErrorMessage(error: unknown) {
   const message = error instanceof Error ? error.message : String(error);
+
+  if (message.includes("Unauthorized") || message.includes("onAuth failed")) {
+    return "登录状态已失效，请重新登录。";
+  }
 
   if (message.includes("no rooms found")) {
     return "房间不存在。";

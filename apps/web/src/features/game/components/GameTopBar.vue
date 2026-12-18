@@ -1,6 +1,7 @@
 <script setup lang="ts">
 defineProps<{
   roomCode?: string | null;
+  roundNumber?: number;
 }>();
 
 const emit = defineEmits<{
@@ -11,17 +12,38 @@ const emit = defineEmits<{
 
 <template>
   <header class="game-top-bar">
-    <div class="game-top-bar__room-code">
-      <span>房间号</span>
-      <strong>{{ roomCode || "-" }}</strong>
+    <div class="game-top-bar__room-badge">
+      <span class="game-top-bar__room-label">房间</span>
+      <strong class="game-top-bar__room-code">{{ roomCode || "-" }}</strong>
+      <span v-if="roundNumber && roundNumber > 0" class="game-top-bar__round-pill">
+        R{{ roundNumber }}
+      </span>
     </div>
 
     <div class="game-top-bar__toolbar">
-      <button class="game-top-bar__toolbar-button" type="button" @click="emit('openSettings')">
-        设置
-      </button>
       <button class="game-top-bar__toolbar-button" type="button" @click="emit('openMatch')">
-        对局
+        <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+          <path
+            d="M4 5.5h12M4 10h12M4 14.5h7"
+            stroke="currentColor"
+            stroke-width="1.75"
+            stroke-linecap="round"
+          />
+        </svg>
+        <span>对局</span>
+      </button>
+
+      <button class="game-top-bar__toolbar-button" type="button" @click="emit('openSettings')">
+        <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+          <circle cx="10" cy="10" r="2.75" stroke="currentColor" stroke-width="1.7" />
+          <path
+            d="M10 3.2v1.6M10 15.2v1.6M3.2 10h1.6M15.2 10h1.6M5.2 5.2l1.1 1.1M13.7 13.7l1.1 1.1M14.8 5.2l-1.1 1.1M6.3 13.7l-1.1 1.1"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+          />
+        </svg>
+        <span>设置</span>
       </button>
     </div>
   </header>
@@ -29,105 +51,103 @@ const emit = defineEmits<{
 
 <style scoped>
 .game-top-bar {
-  --topbar-height: clamp(46px, 7dvh, 56px);
-  --toolbar-top: clamp(4px, 0.9dvh, 8px);
-  --toolbar-gap: clamp(4px, 0.5dvh, 6px);
-  --toolbar-button-height: clamp(22px, 3.2dvh, 26px);
-  --toolbar-button-font-size: clamp(0.6rem, 1.1dvh, 0.68rem);
-  --room-code-padding-inline: clamp(10px, 1.4vw, 14px);
-  --room-code-padding-block: clamp(3px, 0.55dvh, 4px);
   position: relative;
-  z-index: 5;
+  z-index: 12;
   display: flex;
-  justify-content: center;
-  align-items: flex-start;
-  min-height: var(--topbar-height);
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   height: 100%;
-  padding: 0 10px;
+  padding: clamp(6px, 0.9dvh, 10px) clamp(8px, 1.4vw, 14px) 0;
+}
+
+.game-top-bar__room-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: clamp(28px, 3.8dvh, 34px);
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(211, 178, 91, 0.28);
+  background: rgba(8, 18, 14, 0.78);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(8px);
+}
+
+.game-top-bar__room-label {
+  color: rgba(244, 239, 226, 0.6);
+  font-size: clamp(0.6rem, 1dvh, 0.68rem);
 }
 
 .game-top-bar__room-code {
-  position: absolute;
-  top: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: var(--room-code-padding-block) var(--room-code-padding-inline);
-  border: 1px solid rgba(211, 178, 91, 0.34);
-  border-top: 0;
-  border-radius: 0 0 14px 14px;
-  background: rgba(10, 20, 17, 0.68);
-  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.22);
+  color: #fae39c;
+  font-size: clamp(0.76rem, 1.3dvh, 0.88rem);
+  font-weight: 800;
+  letter-spacing: 0.08em;
 }
 
-.game-top-bar__room-code span {
-  font-size: 0.68rem;
-  opacity: 0.78;
-}
-
-.game-top-bar__room-code strong {
-  font-size: 0.92rem;
-  letter-spacing: 0.04em;
+.game-top-bar__round-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(211, 178, 91, 0.16);
+  border: 1px solid rgba(211, 178, 91, 0.26);
+  color: #f4efe2;
+  font-size: clamp(0.58rem, 0.95dvh, 0.64rem);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .game-top-bar__toolbar {
-  position: absolute;
-  top: var(--toolbar-top);
-  right: 10px;
-  display: grid;
-  gap: var(--toolbar-gap);
+  display: inline-flex;
+  align-items: center;
+  gap: clamp(6px, 0.9vw, 8px);
 }
 
 .game-top-bar__toolbar-button {
-  min-width: 54px;
-  height: var(--toolbar-button-height);
-  padding: 0 10px;
-  border: 1px solid rgba(211, 178, 91, 0.26);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: clamp(28px, 3.8dvh, 34px);
+  padding: 0 clamp(10px, 1.3vw, 13px);
+  border: 1px solid rgba(211, 178, 91, 0.28);
   border-radius: 999px;
-  background: rgba(10, 21, 18, 0.54);
-  color: #d3b25b;
-  font-size: var(--toolbar-button-font-size);
+  background: rgba(8, 18, 14, 0.78);
+  color: #ead391;
+  font-size: clamp(0.64rem, 1.1dvh, 0.72rem);
   font-weight: 700;
   line-height: 1;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    transform 160ms ease;
+}
+
+.game-top-bar__toolbar-button:hover {
+  border-color: rgba(250, 227, 156, 0.56);
+  background: rgba(18, 38, 30, 0.9);
+  transform: translateY(-1px);
+}
+
+.game-top-bar__toolbar-button svg {
+  width: clamp(13px, 1.8dvh, 15px);
+  height: clamp(13px, 1.8dvh, 15px);
 }
 
 @media (max-width: 767px) {
   .game-top-bar {
-    --topbar-height: clamp(40px, 6.3dvh, 46px);
-    --toolbar-top: clamp(3px, 0.6dvh, 5px);
-    --toolbar-gap: 4px;
-    --toolbar-button-height: clamp(22px, 2.9dvh, 24px);
-    --toolbar-button-font-size: clamp(0.58rem, 0.95dvh, 0.62rem);
-    --room-code-padding-inline: clamp(8px, 1vw, 10px);
-    --room-code-padding-block: clamp(2px, 0.45dvh, 3px);
-    padding-inline: 6px;
+    padding: 4px 6px 0;
   }
 
-  .game-top-bar__toolbar {
-    right: 6px;
-    display: flex;
+  .game-top-bar__room-badge {
+    padding: 0 9px;
+    gap: 5px;
   }
 
   .game-top-bar__toolbar-button {
-    min-width: 44px;
-    padding: 0 8px;
-  }
-}
-
-@media (max-height: 680px) {
-  .game-top-bar {
-    --topbar-height: clamp(40px, 6.2dvh, 50px);
-    --toolbar-top: clamp(3px, 0.5dvh, 4px);
-    --toolbar-gap: 4px;
-    --toolbar-button-height: clamp(22px, 2.7dvh, 24px);
-    --toolbar-button-font-size: clamp(0.58rem, 0.9dvh, 0.62rem);
-    --room-code-padding-block: clamp(2px, 0.4dvh, 3px);
-  }
-
-  .game-top-bar__toolbar {
-    display: flex;
+    padding: 0 9px;
+    gap: 4px;
   }
 }
 </style>

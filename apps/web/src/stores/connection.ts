@@ -280,6 +280,13 @@ export const useConnectionStore = defineStore("connection", () => {
     let roundStartChipsBySeat = new Map<PlayerSeat, number>();
     let roundResultNoticeTimeout: ReturnType<typeof setTimeout> | null = null;
 
+    function clearRoundResultNoticeTimer() {
+      if (roundResultNoticeTimeout) {
+        clearTimeout(roundResultNoticeTimeout);
+        roundResultNoticeTimeout = null;
+      }
+    }
+
     activeRoom.value = nextRoom;
     setPersistedRealtimeSession({
       reconnectionToken: nextRoom.reconnectionToken || reconnectionToken.value,
@@ -349,6 +356,10 @@ export const useConnectionStore = defineStore("connection", () => {
       roomStore.setLocalSeat(nextLocalSeat ?? null);
       gameStore.setGameState(nextRoomState.game);
       if (!nextRoomState.game) {
+        trackedRoundNumber = 0;
+        roundStartChipsBySeat = new Map();
+        clearRoundResultNoticeTimer();
+        gameStore.clearRoundResultNotice();
         gameStore.setPrivateState(null);
       }
 
@@ -360,8 +371,28 @@ export const useConnectionStore = defineStore("connection", () => {
       ) {
         trackedRoundNumber = nextRoomState.game.roundNumber;
         roundStartChipsBySeat = new Map(
-          nextRoomState.game.players.map((player) => [player.seat, player.chips]),
+          nextRoomState.game.players.map((player) => [
+            player.seat,
+            player.chips + player.currentBet,
+          ]),
         );
+      }
+
+      const isFinalMatchSettlement =
+        !!nextRoomState.game &&
+        (nextRoomState.game.phase === RoundPhase.MatchFinished ||
+          nextRoomState.roomStatus === RoomStatus.Finished ||
+          nextRoomState.game.players.some((player) => player.chips <= 0));
+
+      if (
+        nextRoomState.game &&
+        (nextRoomState.game.phase === RoundPhase.MatchFinished ||
+          nextRoomState.roomStatus === RoomStatus.Finished)
+      ) {
+        clearRoundResultNoticeTimer();
+        gameStore.clearRoundResultNotice();
+        trackedRoundNumber = 0;
+        roundStartChipsBySeat = new Map();
       }
 
       setPersistedRealtimeSession({
@@ -383,33 +414,47 @@ export const useConnectionStore = defineStore("connection", () => {
         );
         gameStore.pushLog(userFacingResolutionSummary);
 
-        if (nextLocalSeat && nextRoomState.game) {
+        if (!isFinalMatchSettlement && nextLocalSeat && nextRoomState.game) {
           const nextLocalGamePlayer =
             nextRoomState.game.players.find((player) => player.seat === nextLocalSeat) ?? null;
+          const previousLocalGamePlayer =
+            previousRoomState?.game?.players.find((player) => player.seat === nextLocalSeat) ??
+            null;
           const startChips =
             roundStartChipsBySeat.get(nextLocalSeat) ??
-            previousRoomState?.game?.players.find((player) => player.seat === nextLocalSeat)?.chips ??
-            nextLocalGamePlayer?.chips ??
-            0;
+            (previousLocalGamePlayer
+              ? previousLocalGamePlayer.chips + previousLocalGamePlayer.currentBet
+              : nextLocalGamePlayer?.chips ?? 0);
 
           if (nextLocalGamePlayer) {
             const chipDelta = nextLocalGamePlayer.chips - startChips;
+            const revealedChallenge = nextRoomState.game.revealedChallengeHand;
             gameStore.setRoundResultNotice({
               title: chipDelta > 0 ? "本轮获胜" : chipDelta < 0 ? "本轮失利" : "本轮平局",
               chipDelta,
               localChips: nextLocalGamePlayer.chips,
               summary: userFacingResolutionSummary,
+              challengeReveal: revealedChallenge
+                ? {
+                    targetLabel: formatSeatLabel(revealedChallenge.targetSeat, nextLocalSeat),
+                    declaredType: revealedChallenge.declaredType,
+                    actualDeclareType: revealedChallenge.actualDeclareType,
+                    handCards: [...revealedChallenge.handCards],
+                    isSuccess: revealedChallenge.isSuccess,
+                  }
+                : null,
             });
 
-            if (roundResultNoticeTimeout) {
-              clearTimeout(roundResultNoticeTimeout);
-            }
+            clearRoundResultNoticeTimer();
 
             roundResultNoticeTimeout = setTimeout(() => {
               gameStore.clearRoundResultNotice();
               roundResultNoticeTimeout = null;
             }, 3000);
           }
+        } else if (isFinalMatchSettlement) {
+          clearRoundResultNoticeTimer();
+          gameStore.clearRoundResultNotice();
         }
       }
 
@@ -532,6 +577,10 @@ export const useConnectionStore = defineStore("connection", () => {
     });
 
     nextRoom.onMessage("server:game.rematch_confirmed", () => {
+      trackedRoundNumber = 0;
+      roundStartChipsBySeat = new Map();
+      clearRoundResultNoticeTimer();
+      gameStore.clearRoundResultNotice();
       gameStore.pushLog("双方已确认，再来一局开始。");
     });
 
@@ -573,6 +622,7 @@ export const useConnectionStore = defineStore("connection", () => {
     });
 
     nextRoom.onLeave(() => {
+      clearRoundResultNoticeTimer();
       const token = nextRoom.reconnectionToken || reconnectionToken.value;
       const isCurrentRoom = activeRoom.value === nextRoom;
       const wasIntentional = intentionalLeaveRoomIds.has(nextRoom.roomId);

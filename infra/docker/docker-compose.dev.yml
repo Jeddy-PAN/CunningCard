@@ -10,7 +10,7 @@ services:
     ports:
       - "5432:5432"
     volumes:
-      - cunningcard-postgres-data:/var/lib/postgresql/data
+      - cunningcard-postgres-data:/var/lib/postgresql
 
 volumes:
   cunningcard-postgres-data:

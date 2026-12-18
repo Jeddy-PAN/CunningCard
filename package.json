@@ -8,6 +8,7 @@
     "dev:server": "pnpm --filter @cunning-card/server dev",
     "build:web": "pnpm --filter @cunning-card/web build",
     "build:server": "pnpm --filter @cunning-card/server build",
-    "build": "pnpm -r build"
+    "build": "pnpm -r build",
+    "test": "pnpm --filter @cunning-card/server test"
   }
 }

@@ -1,37 +1,9 @@
-import { DeclareType, FIXED_BET_OPTIONS, RoundPhase } from "@cunning-card/shared";
+import { DeclareType, MIN_RAISE_AMOUNT, RoundPhase } from "@cunning-card/shared";
 import { computed } from "vue";
 
-import chip1 from "../../../assets/game/chips/chip_1.png";
-import chip10 from "../../../assets/game/chips/chip_10.png";
-import chip5 from "../../../assets/game/chips/chip_5.png";
-import chip50 from "../../../assets/game/chips/chip_50.png";
 import { useConnectionStore } from "../../../stores/connection";
 import { useGameStore } from "../../../stores/game";
 import { useRoomStore } from "../../../stores/room";
-
-const CHIP_ASSETS = [
-  { value: 50, src: chip50 },
-  { value: 10, src: chip10 },
-  { value: 5, src: chip5 },
-  { value: 1, src: chip1 },
-];
-
-function buildChipStack(amount: number) {
-  let remaining = Math.max(0, Math.trunc(amount));
-  const chips: Array<{ key: string; src: string }> = [];
-
-  for (const chip of CHIP_ASSETS) {
-    while (remaining >= chip.value && chips.length < 8) {
-      chips.push({
-        key: `${chip.value}-${chips.length}`,
-        src: chip.src,
-      });
-      remaining -= chip.value;
-    }
-  }
-
-  return chips;
-}
 
 export function formatDeclareTypeLabel(declareType: DeclareType | null | undefined) {
   switch (declareType) {
@@ -69,6 +41,7 @@ export function useGamePageViewModel() {
   const localBet = computed(() => localGamePlayer.value?.currentBet ?? 0);
   const opponentBet = computed(() => opponentGamePlayer.value?.currentBet ?? 0);
   const localChallengeCount = computed(() => localGamePlayer.value?.challengeCountLeft ?? 0);
+  const opponentChallengeCount = computed(() => opponentGamePlayer.value?.challengeCountLeft ?? 0);
   const isAwaitingHandRebuild = computed(
     () => gameStore.privateState?.isAwaitingHandRebuild ?? false,
   );
@@ -103,23 +76,17 @@ export function useGamePageViewModel() {
   );
   const canFold = computed(() => !isConnectionLocked.value && isLocalTurn.value);
 
-  const availableRaiseOptions = computed(() => {
-    if (!isLocalTurn.value || isConnectionLocked.value) {
-      return [];
-    }
-
-    const chips = localGamePlayer.value?.chips ?? 0;
-    const maxRaiseAmount = Math.max(0, chips - betDiff.value);
-    return FIXED_BET_OPTIONS.filter((option) => option <= maxRaiseAmount);
-  });
-
   const maxRaiseAmount = computed(() => {
     if (!isLocalTurn.value || isConnectionLocked.value) {
       return 0;
     }
 
-    return Math.max(0, (localGamePlayer.value?.chips ?? 0) - betDiff.value);
+    const localChips = localGamePlayer.value?.chips ?? 0;
+    const opponentChips = opponentGamePlayer.value?.chips ?? 0;
+    return Math.max(0, Math.min(localChips - betDiff.value, opponentChips));
   });
+
+  const canRaise = computed(() => maxRaiseAmount.value >= MIN_RAISE_AMOUNT);
 
   const canPickDeclare = computed(
     () =>
@@ -158,9 +125,57 @@ export function useGamePageViewModel() {
     return !!opponentSeat && (roomStore.rematch?.requestedSeats ?? []).includes(opponentSeat);
   });
 
+  const rawCountdown = computed(() => gameStore.gameState?.countdown ?? 0);
   const countdownDisplay = computed(() => {
-    const countdown = gameStore.gameState?.countdown ?? 0;
+    const countdown = rawCountdown.value;
     return countdown > 0 ? countdown : "-";
+  });
+
+  const roundNumber = computed(() => gameStore.gameState?.roundNumber ?? 0);
+  const firstSeatThisRound = computed(() => gameStore.gameState?.firstSeatThisRound ?? null);
+  const isLocalFirstHand = computed(
+    () => !!roomStore.localSeat && firstSeatThisRound.value === roomStore.localSeat,
+  );
+  const isOpponentFirstHand = computed(
+    () => !!opponentGamePlayer.value?.seat && firstSeatThisRound.value === opponentGamePlayer.value.seat,
+  );
+
+  const isLocalCountdownActive = computed(() => {
+    if (isConnectionLocked.value || rawCountdown.value <= 0) {
+      return false;
+    }
+
+    switch (gameStore.currentPhase) {
+      case RoundPhase.Declare:
+        return gameStore.privateState?.submittedDeclareType === null;
+      case RoundPhase.Select:
+        return gameStore.privateState?.selectedCardIndex === null;
+      case RoundPhase.Betting:
+        return isLocalTurn.value;
+      case RoundPhase.Dealing:
+        return isAwaitingHandRebuild.value;
+      default:
+        return false;
+    }
+  });
+
+  const isOpponentCountdownActive = computed(() => {
+    if (isConnectionLocked.value || rawCountdown.value <= 0) {
+      return false;
+    }
+
+    switch (gameStore.currentPhase) {
+      case RoundPhase.Declare:
+        return opponentGamePlayer.value?.declaredType === null;
+      case RoundPhase.Select:
+        return !(opponentGamePlayer.value?.selectedCardLocked ?? false);
+      case RoundPhase.Betting:
+        return !isLocalTurn.value && !!gameStore.currentTurnSeat;
+      case RoundPhase.Dealing:
+        return !isAwaitingHandRebuild.value && !!gameStore.currentTurnSeat;
+      default:
+        return false;
+    }
   });
 
   const phaseLabel = computed(() => {
@@ -169,17 +184,17 @@ export function useGamePageViewModel() {
       case RoundPhase.Declare:
         return "宣称阶段";
       case RoundPhase.Select:
-        return "出牌阶段";
+        return "暗选出牌";
       case RoundPhase.Betting:
-        return "下注阶段";
+        return "轮流下注";
       case RoundPhase.ChallengeResolving:
         return "质疑判定";
       case RoundPhase.Revealing:
-        return "公开比牌";
+        return "亮牌比大小";
       case RoundPhase.RoundSettled:
         return "回合结算";
       case RoundPhase.Dealing:
-        return isAwaitingHandRebuild.value ? "补牌阶段" : "发牌阶段";
+        return isAwaitingHandRebuild.value ? "重组补牌" : "发牌准备";
       case RoundPhase.MatchFinished:
         return "比赛结束";
       default:
@@ -189,39 +204,39 @@ export function useGamePageViewModel() {
 
   const centerNotice = computed(() => {
     if (connectionStore.isReconnecting) {
-      return "正在重连";
+      return "正在尝试重新连接牌桌";
     }
 
     if (connectionStore.isOpponentDisconnected) {
       return connectionStore.reconnectSecondsLeft > 0
-        ? `对手断线 ${connectionStore.reconnectSecondsLeft}s`
-        : "对手断线";
+        ? `等待对手重连 ${connectionStore.reconnectSecondsLeft}s`
+        : "对手暂时离桌";
     }
 
     switch (gameStore.currentPhase) {
       case RoundPhase.DeclareSelect:
       case RoundPhase.Declare:
         return gameStore.privateState?.submittedDeclareType !== null
-          ? "等待对手宣称"
-          : "选择宣称";
+          ? "已宣称 · 等待对手"
+          : "请选择你的手牌宣称";
       case RoundPhase.Select:
         return gameStore.privateState?.selectedCardIndex !== null
-          ? "等待对手出牌"
-          : "选择一张牌出牌";
+          ? "已出牌 · 等待对手"
+          : "暗选 1 张牌出战";
       case RoundPhase.Betting:
-        return isLocalTurn.value ? "轮到你行动" : "等待对手行动";
+        return isLocalTurn.value ? "轮到你行动" : "等待对手表态";
       case RoundPhase.ChallengeResolving:
-        return "正在判定";
+        return "正在核验手牌真伪";
       case RoundPhase.Revealing:
-        return "正在公开";
+        return "双方亮牌比大小";
       case RoundPhase.RoundSettled:
         return "本回合已结算";
       case RoundPhase.Dealing:
-        return isAwaitingHandRebuild.value ? "选择保留手牌" : "准备下一回合";
+        return isAwaitingHandRebuild.value ? "从 4 张牌中选择保留 2 张" : "正在准备下一回合";
       case RoundPhase.MatchFinished:
         return "整场对局已结束";
       default:
-        return "等待开始";
+        return "等待对局开始";
     }
   });
 
@@ -285,12 +300,25 @@ export function useGamePageViewModel() {
   const shouldRenderOpponentPreview = computed(
     () =>
       !!opponentPreviewCard.value ||
-      isOpponentPreviewFaceDown.value ||
-      gameStore.currentPhase === RoundPhase.Select,
+      isOpponentPreviewFaceDown.value,
   );
 
+  const opponentRemainingHandCount = computed(() => {
+    const total = opponentGamePlayer.value?.handCount ?? 0;
+    if (total <= 0) {
+      return 0;
+    }
+
+    const onTable = opponentHasLockedCard.value || !!opponentRevealedPreviewCard.value ? 1 : 0;
+    return Math.max(0, Math.min(2, total - onTable));
+  });
+
   const discardCount = computed(() => gameStore.gameState?.discardCount ?? 0);
-  const potChips = computed(() => buildChipStack(gameStore.pot));
+  const discardCards = computed(() => gameStore.gameState?.discardCards ?? []);
+  const topDiscardCard = computed(() =>
+    discardCards.value.length > 0 ? discardCards.value[discardCards.value.length - 1] ?? null : null,
+  );
+  const revealedChallengeHand = computed(() => gameStore.gameState?.revealedChallengeHand ?? null);
 
   const settlementTitle = computed(() => {
     if ((localGamePlayer.value?.chips ?? 0) > (opponentGamePlayer.value?.chips ?? 0)) {
@@ -321,19 +349,20 @@ export function useGamePageViewModel() {
   });
 
   const countdownProgressOffset = computed(
-    () => (1 - (gameStore.gameState?.countdown ?? 0) / 15) * 301.59,
+    () => (1 - rawCountdown.value / 15) * 301.59,
   );
   const countdownProgressColor = computed(() =>
-    (gameStore.gameState?.countdown ?? 0) <= 5 ? "#ff5c5c" : "#f3d88d",
+    rawCountdown.value <= 5 ? "#ff5c5c" : "#f3d88d",
   );
 
   return {
-    availableRaiseOptions,
+    betDiff,
     canCall,
     canChallenge,
     canCheck,
     canFold,
     canPickDeclare,
+    canRaise,
     canSubmitDeclare,
     canPlaySelectedCard,
     canSubmitRebuild,
@@ -342,13 +371,19 @@ export function useGamePageViewModel() {
     countdownDisplay,
     countdownProgressColor,
     countdownProgressOffset,
+    discardCards,
     discardCount,
+    firstSeatThisRound,
     isAwaitingHandRebuild,
     isBetEqual,
     isConnectionLocked,
+    isLocalCountdownActive,
+    isLocalFirstHand,
     isLocalPreviewFaceDown,
     isLocalTurn,
     isMatchFinished,
+    isOpponentCountdownActive,
+    isOpponentFirstHand,
     isOpponentPreviewFaceDown,
     localBet,
     localChallengeCount,
@@ -360,19 +395,24 @@ export function useGamePageViewModel() {
     localRevealedPreviewCard,
     localSelectedPreviewCard,
     opponentBet,
+    opponentChallengeCount,
     opponentDeclaredType,
     opponentGamePlayer,
     opponentHasLockedCard,
     opponentPreviewCard,
+    opponentRemainingHandCount,
     opponentRematchRequested,
     opponentRevealedPreviewCard,
     phaseLabel,
-    potChips,
+    rawCountdown,
     maxRaiseAmount,
     rebuildCards,
     rebuildKeepCount,
+    revealedChallengeHand,
+    roundNumber,
     settlementHint,
     settlementTitle,
     shouldRenderOpponentPreview,
+    topDiscardCard,
   };
 }

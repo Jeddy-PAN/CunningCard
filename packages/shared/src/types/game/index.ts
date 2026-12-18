@@ -25,6 +25,15 @@ export type RevealedSelectedCards = {
   B: string | null;
 };
 
+export type RevealedChallengeHand = {
+  challengerSeat: PlayerSeat;
+  targetSeat: PlayerSeat;
+  declaredType: DeclareType;
+  actualDeclareType: DeclareType;
+  handCards: string[];
+  isSuccess: boolean;
+};
+
 export type GameState = {
   matchId: string;
   roundNumber: number;
@@ -34,8 +43,10 @@ export type GameState = {
   pot: number;
   countdown: number;
   discardCount: number;
+  discardCards: string[];
   players: InGamePlayerState[];
   revealedSelectedCards: RevealedSelectedCards;
+  revealedChallengeHand: RevealedChallengeHand | null;
   lastResolution: LastResolution | null;
 };
 

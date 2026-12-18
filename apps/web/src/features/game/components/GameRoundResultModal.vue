@@ -1,10 +1,15 @@
 <script setup lang="ts">
+import GameCard from "../../../components/game/GameCard.vue";
+import type { ChallengeRevealNotice } from "../../../stores/game";
+import { formatDeclareTypeLabel } from "../composables/useGamePageViewModel";
+
 defineProps<{
   open: boolean;
   title: string;
   chipDelta: number;
   localChips: number | string;
   summary: string;
+  challengeReveal?: ChallengeRevealNotice | null;
 }>();
 </script>
 
@@ -25,6 +30,22 @@ defineProps<{
           <span>当前总筹码</span>
           <strong>{{ localChips }}</strong>
         </article>
+      </div>
+
+      <div v-if="challengeReveal && challengeReveal.handCards.length" class="game-round-result__challenge">
+        <p class="game-round-result__challenge-meta">
+          {{ challengeReveal.targetLabel }}强制亮牌 · 宣称
+          <strong>{{ formatDeclareTypeLabel(challengeReveal.declaredType) }}</strong>
+          / 实际
+          <strong>{{ formatDeclareTypeLabel(challengeReveal.actualDeclareType) }}</strong>
+        </p>
+        <div class="game-round-result__challenge-cards">
+          <GameCard
+            v-for="(card, index) in challengeReveal.handCards"
+            :key="`challenge-${card}-${index}`"
+            :card="card"
+          />
+        </div>
       </div>
 
       <p class="game-round-result__summary">{{ summary }}</p>
@@ -110,6 +131,36 @@ defineProps<{
   color: rgba(242, 239, 232, 0.84);
   font-size: 0.88rem;
   line-height: 1.45;
+}
+
+.game-round-result__challenge {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 12px;
+  border-radius: 16px;
+  background: rgba(242, 239, 232, 0.05);
+  border: 1px solid rgba(211, 178, 91, 0.18);
+}
+
+.game-round-result__challenge-meta {
+  margin: 0;
+  color: rgba(242, 239, 232, 0.78);
+  font-size: 0.78rem;
+}
+
+.game-round-result__challenge-meta strong {
+  color: #f3d88d;
+}
+
+.game-round-result__challenge-cards {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+
+.game-round-result__challenge-cards :deep(.game-card) {
+  width: 64px;
 }
 
 .game-round-result__hint {

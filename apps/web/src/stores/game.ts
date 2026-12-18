@@ -2,11 +2,25 @@ import type { DeclareType, GamePrivateState, GameState } from "@cunning-card/sha
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 
+export type ChallengeRevealNotice = {
+  targetLabel: string;
+  declaredType: DeclareType;
+  actualDeclareType: DeclareType;
+  handCards: string[];
+  isSuccess: boolean;
+};
+
+export type GameLogEntry = {
+  id: number;
+  text: string;
+};
+
 export type RoundResultNotice = {
   title: string;
   chipDelta: number;
   localChips: number;
   summary: string;
+  challengeReveal?: ChallengeRevealNotice | null;
 };
 
 export const useGameStore = defineStore("game", () => {
@@ -15,9 +29,10 @@ export const useGameStore = defineStore("game", () => {
   const draftDeclareType = ref<DeclareType | null>(null);
   const draftSelectedCardIndex = ref<0 | 1 | null>(null);
   const draftRebuildSelectedIndexes = ref<number[]>([]);
-  const latestLogEntries = ref<string[]>([]);
+  const latestLogEntries = ref<GameLogEntry[]>([]);
   const roundResultNotice = ref<RoundResultNotice | null>(null);
   const gameActionNoticeMessage = ref("");
+  let nextLogId = 1;
   let gameActionNoticeTimer: ReturnType<typeof setTimeout> | null = null;
 
   const currentPhase = computed(() => gameState.value?.phase ?? null);
@@ -95,7 +110,11 @@ export const useGameStore = defineStore("game", () => {
   }
 
   function pushLog(entry: string) {
-    latestLogEntries.value = [entry, ...latestLogEntries.value].slice(0, 8);
+    latestLogEntries.value = [{ id: nextLogId, text: entry }, ...latestLogEntries.value].slice(
+      0,
+      60,
+    );
+    nextLogId += 1;
   }
 
   function setRoundResultNotice(nextNotice: RoundResultNotice) {

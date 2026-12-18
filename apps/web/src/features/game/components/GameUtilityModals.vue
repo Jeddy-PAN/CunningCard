@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import AppButton from "../../../components/base/AppButton.vue";
 import AppModal from "../../../components/base/AppModal.vue";
+import GameCard from "../../../components/game/GameCard.vue";
+import type { GameLogEntry } from "../../../stores/game";
 import RulesModalContent from "../../rules/components/RulesModalContent.vue";
 
 defineProps<{
@@ -10,8 +12,9 @@ defineProps<{
   isLogModalOpen: boolean;
   isDiscardModalOpen: boolean;
   isQuitModalOpen: boolean;
-  logEntries: string[];
+  logEntries: GameLogEntry[];
   discardCount: number | string;
+  discardCards: string[];
 }>();
 
 const emit = defineEmits<{
@@ -97,8 +100,8 @@ const emit = defineEmits<{
       <h2>对局记录</h2>
       <div class="game-utility-modals__list">
         <p v-if="!logEntries.length" class="game-utility-modals__item">暂无记录</p>
-        <p v-for="entry in logEntries" :key="entry" class="game-utility-modals__item">
-          {{ entry }}
+        <p v-for="entry in logEntries" :key="entry.id" class="game-utility-modals__item">
+          {{ entry.text }}
         </p>
       </div>
     </div>
@@ -115,8 +118,16 @@ const emit = defineEmits<{
         关闭
       </button>
       <h2>弃牌堆</h2>
-      <p>当前累计弃牌数量</p>
+      <p>当前累计弃牌数量（洗回牌库后清空）</p>
       <strong class="game-utility-modals__discard-count">{{ discardCount }}</strong>
+      <div v-if="discardCards.length" class="game-utility-modals__discard-grid">
+        <GameCard
+          v-for="(card, index) in discardCards"
+          :key="`discard-${card}-${index}`"
+          :card="card"
+        />
+      </div>
+      <p v-else class="game-utility-modals__discard-empty">当前暂无弃牌</p>
     </div>
   </AppModal>
 
@@ -256,6 +267,24 @@ const emit = defineEmits<{
   background: rgba(211, 178, 91, 0.12);
   color: #f3d88d;
   font-size: clamp(1.6rem, 5vw, 2.4rem);
+}
+
+.game-utility-modals__discard-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(58px, 1fr));
+  gap: 8px;
+  width: 100%;
+  max-height: min(44dvh, 320px);
+  overflow: auto;
+  padding: 4px;
+}
+
+.game-utility-modals__discard-grid :deep(.game-card) {
+  width: 100%;
+}
+
+.game-utility-modals__discard-empty {
+  color: rgba(242, 239, 232, 0.62);
 }
 
 .game-utility-modals__actions {

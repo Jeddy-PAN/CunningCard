@@ -47,6 +47,9 @@ export type ServerEventMap = {
     result: "SUCCESS" | "FAIL";
     challengerId: string;
     targetId: string;
+    declaredType: DeclareType;
+    actualDeclareType: DeclareType;
+    revealedHandCards: string[];
   };
   "server:game.reveal_started": {};
   "server:game.round_settled": {};

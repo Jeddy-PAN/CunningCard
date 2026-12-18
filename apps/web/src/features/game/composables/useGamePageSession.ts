@@ -109,6 +109,8 @@ export function useGamePageSession(route: RouteLocationNormalizedLoaded, router:
     (currentPhase) => {
       if (currentPhase === RoundPhase.MatchFinished) {
         hasSeenMatchFinished = true;
+      } else if (currentPhase !== null) {
+        hasSeenMatchFinished = false;
       }
     },
     { immediate: true },

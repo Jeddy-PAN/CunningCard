@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import AppButton from "../../../components/base/AppButton.vue";
+import GameCard from "../../../components/game/GameCard.vue";
+import type { ChallengeRevealNotice } from "../../../stores/game";
+import { formatDeclareTypeLabel } from "../composables/useGamePageViewModel";
 
 defineProps<{
   open: boolean;
@@ -8,6 +11,7 @@ defineProps<{
   localChips: number | string;
   opponentChips: number | string;
   localRematchRequested: boolean;
+  challengeReveal?: ChallengeRevealNotice | null;
 }>();
 
 const emit = defineEmits<{
@@ -32,6 +36,22 @@ const emit = defineEmits<{
           <span>对手筹码</span>
           <strong>{{ opponentChips }}</strong>
         </article>
+      </div>
+
+      <div v-if="challengeReveal && challengeReveal.handCards.length" class="game-settlement-modal__challenge">
+        <p class="game-settlement-modal__challenge-meta">
+          {{ challengeReveal.targetLabel }}强制亮牌 · 宣称
+          <strong>{{ formatDeclareTypeLabel(challengeReveal.declaredType) }}</strong>
+          / 实际
+          <strong>{{ formatDeclareTypeLabel(challengeReveal.actualDeclareType) }}</strong>
+        </p>
+        <div class="game-settlement-modal__challenge-cards">
+          <GameCard
+            v-for="(card, index) in challengeReveal.handCards"
+            :key="`settlement-challenge-${card}-${index}`"
+            :card="card"
+          />
+        </div>
       </div>
 
       <div class="game-settlement-modal__actions">
@@ -104,6 +124,36 @@ const emit = defineEmits<{
 .game-settlement-modal__grid strong {
   color: #f2efe8;
   font-size: clamp(1.2rem, 4vw, 1.6rem);
+}
+
+.game-settlement-modal__challenge {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 12px;
+  border-radius: 16px;
+  background: rgba(242, 239, 232, 0.05);
+  border: 1px solid rgba(211, 178, 91, 0.18);
+}
+
+.game-settlement-modal__challenge-meta {
+  margin: 0;
+  color: rgba(242, 239, 232, 0.78);
+  font-size: 0.78rem;
+}
+
+.game-settlement-modal__challenge-meta strong {
+  color: #f3d88d;
+}
+
+.game-settlement-modal__challenge-cards {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+
+.game-settlement-modal__challenge-cards :deep(.game-card) {
+  width: 62px;
 }
 
 .game-settlement-modal__actions {

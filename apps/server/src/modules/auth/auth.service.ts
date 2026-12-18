@@ -29,6 +29,14 @@ type ServiceResult<T> =
   | { ok: true; data: T }
   | { ok: false; code: string; message: string; status?: number };
 
+function asString(value: unknown) {
+  return typeof value === "string" ? value : "";
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 function isValidSecurityQuestionId(value: string): value is SecurityQuestionId {
   return securityQuestions.some((question) => question.id === value);
 }
@@ -96,38 +104,51 @@ export const authService = {
   },
 
   async register(input: RegisterRequest): Promise<ServiceResult<{ token: string; user: AuthIdentity }>> {
-    if (!validateAccountName(input.accountName)) {
+    if (!isPlainRecord(input)) {
+      return { ok: false, code: ErrorCode.InvalidAccountName, message: "请求参数格式错误" };
+    }
+
+    const accountName = asString(input.accountName);
+    const password = asString(input.password);
+    const confirmPassword = asString(input.confirmPassword);
+    const nickname = asString(input.nickname);
+    const securityQuestionId = asString(input.securityQuestionId);
+    const securityAnswer = asString(input.securityAnswer);
+    const captchaId = asString(input.captchaId);
+    const captchaAnswer = asString(input.captchaAnswer);
+
+    if (!validateAccountName(accountName)) {
       return { ok: false, code: ErrorCode.InvalidAccountName, message: "账号名不符合规则" };
     }
 
-    if (!validatePassword(input.password)) {
+    if (!validatePassword(password)) {
       return { ok: false, code: ErrorCode.InvalidPassword, message: "密码至少 8 位且包含字母和数字" };
     }
 
-    if (input.password !== input.confirmPassword) {
+    if (password !== confirmPassword) {
       return { ok: false, code: "PASSWORD_CONFIRM_MISMATCH", message: "两次输入的密码不一致" };
     }
 
-    if (!validateNickname(input.nickname)) {
+    if (!validateNickname(nickname)) {
       return { ok: false, code: ErrorCode.InvalidNickname, message: "昵称长度不符合规则" };
     }
 
-    if (!isValidSecurityQuestionId(input.securityQuestionId)) {
+    if (!isValidSecurityQuestionId(securityQuestionId)) {
       return { ok: false, code: "SECURITY_QUESTION_REQUIRED", message: "安全问题无效" };
     }
 
-    if (input.securityAnswer.trim().length < 2) {
+    if (securityAnswer.trim().length < 2) {
       return { ok: false, code: "INVALID_SECURITY_ANSWER", message: "安全问题答案长度过短" };
     }
 
-    const captchaResult = validateCaptcha(input.captchaId, input.captchaAnswer);
+    const captchaResult = validateCaptcha(captchaId, captchaAnswer);
     if (!captchaResult.ok) {
       return getCaptchaError(captchaResult);
     }
 
     const existing = await prisma.user.findFirst({
       where: {
-        OR: [{ accountName: input.accountName }, { nickname: input.nickname }],
+        OR: [{ accountName }, { nickname }],
       },
       select: {
         accountName: true,
@@ -135,23 +156,23 @@ export const authService = {
       },
     });
 
-    if (existing?.accountName === input.accountName) {
+    if (existing?.accountName === accountName) {
       return { ok: false, code: ErrorCode.AccountNameExists, message: "账号名已存在" };
     }
 
-    if (existing?.nickname === input.nickname) {
+    if (existing?.nickname === nickname) {
       return { ok: false, code: ErrorCode.NicknameExists, message: "昵称已存在" };
     }
 
-    const passwordHash = await hash(input.password, 10);
-    const securityAnswerHash = await hash(input.securityAnswer.trim().toLowerCase(), 10);
+    const passwordHash = await hash(password, 10);
+    const securityAnswerHash = await hash(securityAnswer.trim().toLowerCase(), 10);
 
     const user = await prisma.user.create({
       data: {
-        accountName: input.accountName,
+        accountName,
         passwordHash,
-        nickname: input.nickname,
-        securityQuestionId: input.securityQuestionId,
+        nickname,
+        securityQuestionId,
         securityAnswerHash,
         gameStats: {
           create: {},
@@ -179,20 +200,34 @@ export const authService = {
   },
 
   async login(input: LoginRequest): Promise<ServiceResult<{ token: string; user: AuthIdentity }>> {
-    const captchaResult = validateCaptcha(input.captchaId, input.captchaAnswer);
+    if (!isPlainRecord(input)) {
+      return { ok: false, code: ErrorCode.InvalidCredentials, message: "请求参数格式错误" };
+    }
+
+    const accountName = asString(input.accountName);
+    const password = asString(input.password);
+    const captchaId = asString(input.captchaId);
+    const captchaAnswer = asString(input.captchaAnswer);
+
+    if (!accountName || !password) {
+      return { ok: false, code: ErrorCode.InvalidCredentials, message: "请输入账号和密码" };
+    }
+
+    const captchaResult = validateCaptcha(captchaId, captchaAnswer);
     if (!captchaResult.ok) {
       return getCaptchaError(captchaResult);
     }
 
     const user = await prisma.user.findUnique({
       where: {
-        accountName: input.accountName,
+        accountName,
       },
       select: {
         id: true,
         accountName: true,
         nickname: true,
         passwordHash: true,
+        status: true,
       },
     });
 
@@ -205,7 +240,16 @@ export const authService = {
       };
     }
 
-    const passwordMatches = await compare(input.password, user.passwordHash);
+    if (user.status !== "ACTIVE") {
+      return {
+        ok: false,
+        code: ErrorCode.Unauthorized,
+        message: "账号已被禁用",
+        status: 403,
+      };
+    }
+
+    const passwordMatches = await compare(password, user.passwordHash);
     if (!passwordMatches) {
       return {
         ok: false,
@@ -273,6 +317,7 @@ export const authService = {
         id: true,
         accountName: true,
         nickname: true,
+        status: true,
         gameStats: {
           select: {
             totalMatches: true,
@@ -284,8 +329,8 @@ export const authService = {
       },
     });
 
-    if (!user) {
-      return { ok: false, code: ErrorCode.Unauthorized, message: "用户不存在", status: 401 };
+    if (!user || user.status !== "ACTIVE") {
+      return { ok: false, code: ErrorCode.Unauthorized, message: "账号不可用", status: 401 };
     }
 
     return {
@@ -331,11 +376,19 @@ export const authService = {
       };
     }
 
-    if (!validatePassword(input.newPassword)) {
+    if (!isPlainRecord(input)) {
+      return { ok: false, code: ErrorCode.InvalidPassword, message: "请求参数格式错误" };
+    }
+
+    const currentPassword = asString(input.currentPassword);
+    const newPassword = asString(input.newPassword);
+    const confirmNewPassword = asString(input.confirmNewPassword);
+
+    if (!validatePassword(newPassword)) {
       return { ok: false, code: ErrorCode.InvalidPassword, message: "新密码不符合规则" };
     }
 
-    if (input.newPassword !== input.confirmNewPassword) {
+    if (newPassword !== confirmNewPassword) {
       return {
         ok: false,
         code: "PASSWORD_CONFIRM_MISMATCH",
@@ -348,14 +401,15 @@ export const authService = {
       select: {
         id: true,
         passwordHash: true,
+        status: true,
       },
     });
 
-    if (!user) {
-      return { ok: false, code: ErrorCode.Unauthorized, message: "用户不存在", status: 401 };
+    if (!user || user.status !== "ACTIVE") {
+      return { ok: false, code: ErrorCode.Unauthorized, message: "账号不可用", status: 401 };
     }
 
-    const passwordMatches = await compare(input.currentPassword, user.passwordHash);
+    const passwordMatches = await compare(currentPassword, user.passwordHash);
     if (!passwordMatches) {
       return {
         ok: false,
@@ -368,7 +422,7 @@ export const authService = {
     await prisma.user.update({
       where: { id: user.id },
       data: {
-        passwordHash: await hash(input.newPassword, 10),
+        passwordHash: await hash(newPassword, 10),
       },
     });
 
@@ -379,16 +433,32 @@ export const authService = {
   },
 
   async forgotPassword(input: ForgotPasswordRequest): Promise<ServiceResult<Record<string, never>>> {
-    const captchaResult = validateCaptcha(input.captchaId, input.captchaAnswer);
+    if (!isPlainRecord(input)) {
+      return { ok: false, code: ErrorCode.InvalidCredentials, message: "请求参数格式错误" };
+    }
+
+    const accountName = asString(input.accountName);
+    const securityQuestionId = asString(input.securityQuestionId);
+    const securityAnswer = asString(input.securityAnswer);
+    const newPassword = asString(input.newPassword);
+    const confirmNewPassword = asString(input.confirmNewPassword);
+    const captchaId = asString(input.captchaId);
+    const captchaAnswer = asString(input.captchaAnswer);
+
+    if (!accountName) {
+      return { ok: false, code: ErrorCode.InvalidAccountName, message: "请输入账号名" };
+    }
+
+    const captchaResult = validateCaptcha(captchaId, captchaAnswer);
     if (!captchaResult.ok) {
       return getCaptchaError(captchaResult);
     }
 
-    if (!validatePassword(input.newPassword)) {
+    if (!validatePassword(newPassword)) {
       return { ok: false, code: ErrorCode.InvalidPassword, message: "新密码不符合规则" };
     }
 
-    if (input.newPassword !== input.confirmNewPassword) {
+    if (newPassword !== confirmNewPassword) {
       return {
         ok: false,
         code: "PASSWORD_CONFIRM_MISMATCH",
@@ -396,16 +466,17 @@ export const authService = {
       };
     }
 
-    if (!isValidSecurityQuestionId(input.securityQuestionId)) {
+    if (!isValidSecurityQuestionId(securityQuestionId)) {
       return { ok: false, code: "SECURITY_QUESTION_REQUIRED", message: "安全问题无效" };
     }
 
     const user = await prisma.user.findUnique({
       where: {
-        accountName: input.accountName,
+        accountName,
       },
       select: {
         id: true,
+        status: true,
         securityQuestionId: true,
         securityAnswerHash: true,
       },
@@ -420,7 +491,16 @@ export const authService = {
       };
     }
 
-    if (user.securityQuestionId !== input.securityQuestionId) {
+    if (user.status !== "ACTIVE") {
+      return {
+        ok: false,
+        code: ErrorCode.Unauthorized,
+        message: "账号已被禁用",
+        status: 403,
+      };
+    }
+
+    if (user.securityQuestionId !== securityQuestionId) {
       return {
         ok: false,
         code: "INVALID_SECURITY_ANSWER",
@@ -429,7 +509,7 @@ export const authService = {
       };
     }
 
-    const answerMatches = await compare(input.securityAnswer.trim().toLowerCase(), user.securityAnswerHash);
+    const answerMatches = await compare(securityAnswer.trim().toLowerCase(), user.securityAnswerHash);
     if (!answerMatches) {
       return {
         ok: false,
@@ -442,7 +522,7 @@ export const authService = {
     await prisma.user.update({
       where: { id: user.id },
       data: {
-        passwordHash: await hash(input.newPassword, 10),
+        passwordHash: await hash(newPassword, 10),
       },
     });
 

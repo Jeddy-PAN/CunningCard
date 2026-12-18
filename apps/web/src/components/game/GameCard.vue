@@ -223,6 +223,11 @@ function handleDoubleClick() {
   border: 0;
   background: transparent;
   cursor: default;
+  filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.48));
+  transition:
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    filter 220ms ease,
+    opacity 180ms ease;
 }
 
 .game-card--interactive {
@@ -230,15 +235,19 @@ function handleDoubleClick() {
 }
 
 .game-card--interactive:hover {
-  transform: translateY(-3px);
+  transform: translateY(-4px);
 }
 
 .game-card--selected {
-  filter: drop-shadow(0 10px 18px rgba(211, 178, 91, 0.24));
+  filter:
+    drop-shadow(0 14px 24px rgba(211, 178, 91, 0.36))
+    drop-shadow(0 0 12px rgba(250, 227, 156, 0.32));
 }
 
 .game-card--locked {
-  filter: drop-shadow(0 10px 18px rgba(88, 157, 109, 0.22));
+  filter:
+    drop-shadow(0 10px 18px rgba(0, 0, 0, 0.48))
+    drop-shadow(0 0 10px rgba(88, 175, 118, 0.28));
 }
 
 .game-card--disabled {

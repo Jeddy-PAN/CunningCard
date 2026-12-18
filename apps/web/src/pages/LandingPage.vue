@@ -6,7 +6,8 @@ import AppButton from "../components/base/AppButton.vue";
 import AppInput from "../components/base/AppInput.vue";
 import AppModal from "../components/base/AppModal.vue";
 import ModalPageShell from "../components/layout/ModalPageShell.vue";
-import tableBgMain from "../assets/game/table/table_bg_main.webp";
+import cardBackPrimary from "../assets/game/cards/card_back_primary.png";
+import loungeBgGold from "../assets/game/table/lounge_bg_gold.png";
 import iconSettings from "../assets/game/icons/icon_settings.svg";
 import iconUser from "../assets/game/icons/icon_user.svg";
 import ChangePasswordModalContent from "../features/auth/components/ChangePasswordModalContent.vue";
@@ -66,7 +67,7 @@ const accountButtonLabel = computed(() => {
 });
 
 const lobbyStyle = computed(() => ({
-  backgroundImage: `linear-gradient(180deg, rgba(4, 12, 10, 0.14), rgba(4, 12, 10, 0.74)), url(${tableBgMain})`,
+  backgroundImage: `radial-gradient(circle at top, rgba(211, 178, 91, 0.16), transparent 44%), linear-gradient(180deg, rgba(4, 10, 8, 0.25), rgba(4, 10, 8, 0.78)), url(${loungeBgGold})`,
 }));
 
 const accountDisplayName = computed(() => authStore.currentUser?.nickname || "-");
@@ -137,9 +138,6 @@ async function handleCreateRoom() {
     name: "room",
     params: {
       roomCode: result.data.roomCode,
-    },
-    query: {
-      mode: "matchmaking",
     },
   });
 }
@@ -234,6 +232,11 @@ onMounted(() => {
       </header>
 
       <section class="landing-page__center">
+        <div class="landing-page__card-emblem" aria-hidden="true">
+          <img :src="cardBackPrimary" alt="" class="landing-page__emblem-card landing-page__emblem-card--left" />
+          <img :src="cardBackPrimary" alt="" class="landing-page__emblem-card landing-page__emblem-card--right" />
+        </div>
+
         <div class="landing-page__action-cluster">
           <button
             class="landing-page__main-button landing-page__main-button--primary"
@@ -442,9 +445,9 @@ onMounted(() => {
 <style scoped>
 .landing-page {
   position: relative;
-  min-height: 100vh;
+  min-height: 100dvh;
   overflow: hidden;
-  background: #040c0a;
+  background: #040a08;
 }
 
 .landing-page__backdrop,
@@ -479,10 +482,11 @@ onMounted(() => {
 .landing-page__content {
   position: relative;
   z-index: 1;
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 16px;
   width: min(100%, 1180px);
-  min-height: 100vh;
+  min-height: 100dvh;
   margin: 0 auto;
   padding: max(16px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom) + 12px);
 }
@@ -513,13 +517,15 @@ onMounted(() => {
 
 .landing-page__topbar h1 {
   margin: 0;
-  color: #fff4cf;
-  font-size: clamp(4rem, 12vw, 7.2rem);
-  line-height: 0.88;
+  font-family: var(--cc-font-display);
+  background: linear-gradient(180deg, #fff5d6 0%, #e4be63 58%, #b68428 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  font-size: clamp(3.8rem, 11vw, 6.8rem);
+  line-height: 0.92;
   letter-spacing: 0.08em;
-  text-shadow:
-    0 0 18px rgba(211, 178, 91, 0.26),
-    0 8px 24px rgba(0, 0, 0, 0.34);
+  filter: drop-shadow(0 8px 24px rgba(0, 0, 0, 0.52));
 }
 
 .landing-page__utility {
@@ -562,59 +568,91 @@ onMounted(() => {
 
 .landing-page__center {
   display: grid;
+  gap: clamp(16px, 2.6vh, 24px);
   place-items: center;
   flex: 1;
   align-content: center;
-  transform: translateY(clamp(-88px, -10vh, -40px));
+  padding-bottom: clamp(16px, 4vh, 48px);
+}
+
+.landing-page__card-emblem {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: clamp(76px, 11vh, 108px);
+}
+
+.landing-page__emblem-card {
+  width: clamp(50px, 7.2vh, 72px);
+  aspect-ratio: 63 / 88;
+  object-fit: contain;
+  border-radius: 7px;
+  filter: drop-shadow(0 12px 22px rgba(0, 0, 0, 0.58));
+}
+
+.landing-page__emblem-card--left {
+  transform: rotate(-11deg) translateX(6px);
+}
+
+.landing-page__emblem-card--right {
+  transform: rotate(11deg) translateX(-6px);
 }
 
 .landing-page__action-cluster {
   display: grid;
-  gap: clamp(14px, 3vh, 22px);
+  gap: clamp(12px, 2.2vh, 18px);
   width: 100%;
   justify-items: center;
 }
 
 .landing-page__main-button {
-  width: min(100%, clamp(220px, 40vw, 320px));
-  min-height: clamp(48px, 7vh, 64px);
+  width: min(100%, clamp(232px, 40vw, 320px));
+  min-height: clamp(48px, 6.8vh, 58px);
   padding: 0 clamp(16px, 4vw, 24px);
-  border: 1px solid rgba(242, 239, 232, 0.12);
-  border-radius: clamp(14px, 2.5vw, 20px);
-  background: rgba(12, 25, 22, 0.68);
-  color: #e5c36b;
+  border: 1px solid rgba(211, 178, 91, 0.28);
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(16, 36, 28, 0.88), rgba(7, 17, 13, 0.94));
+  color: #fae39c;
   font: inherit;
-  font-size: clamp(0.95rem, 2.5vw, 1.15rem);
+  font-size: clamp(0.95rem, 2.4vw, 1.1rem);
   font-weight: 700;
   line-height: 1;
   white-space: nowrap;
   text-align: center;
+  box-shadow:
+    inset 0 1px 0 rgba(250, 227, 156, 0.12),
+    0 12px 26px rgba(0, 0, 0, 0.36);
   cursor: pointer;
   transition:
-    transform 160ms ease,
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
     border-color 160ms ease,
-    background-color 160ms ease;
+    filter 160ms ease;
 }
 
-.landing-page__main-button:hover {
+.landing-page__main-button:hover:not(:disabled) {
   transform: translateY(-2px);
-  border-color: rgba(211, 178, 91, 0.32);
+  border-color: rgba(250, 227, 156, 0.56);
+  filter: brightness(1.06);
 }
 
 .landing-page__main-button:disabled {
-  opacity: 0.54;
+  opacity: 0.5;
   transform: none;
   cursor: not-allowed;
 }
 
 .landing-page__main-button--primary {
-  background: linear-gradient(135deg, rgba(211, 178, 91, 0.24), rgba(211, 178, 91, 0.08));
-  color: #f5d98b;
-  border-color: rgba(211, 178, 91, 0.34);
+  background: linear-gradient(180deg, #eed58d 0%, #c99f3f 100%);
+  color: #161108;
+  border-color: rgba(255, 240, 194, 0.72);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 228, 0.7),
+    0 14px 30px rgba(0, 0, 0, 0.44);
 }
 
 .landing-page__main-button--ghost {
-  background: rgba(7, 15, 13, 0.54);
+  background: rgba(7, 15, 12, 0.72);
 }
 
 .landing-page__guest-entry {
@@ -789,7 +827,7 @@ onMounted(() => {
   }
 
   .landing-page__center {
-    transform: translateY(-88px);
+    padding-bottom: 36px;
   }
 }
 

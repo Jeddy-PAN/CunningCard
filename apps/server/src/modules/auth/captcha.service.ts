@@ -59,6 +59,10 @@ export const captchaService = {
   verify(captchaId: string, captchaAnswer: string) {
     pruneExpired();
 
+    if (typeof captchaId !== "string" || typeof captchaAnswer !== "string" || !captchaId.trim()) {
+      return { ok: false as const, code: "INVALID_CAPTCHA" };
+    }
+
     const entry = captchaStore.get(captchaId);
 
     if (!entry) {

@@ -1,6 +1,7 @@
 import { ErrorCode, IdentityType, type AuthIdentity, type UserGameStats } from "@cunning-card/shared";
 import type { Request, Response } from "express";
 
+import { env } from "../../config/env.js";
 import { authTokens } from "./auth.tokens.js";
 import type { AuthPayload } from "./auth.types.js";
 
@@ -8,7 +9,7 @@ export function setAuthCookie(response: Response, token: string) {
   response.cookie(authTokens.cookieName, token, {
     httpOnly: true,
     sameSite: "lax",
-    secure: false,
+    secure: env.cookieSecure,
     path: "/",
     maxAge: 7 * 24 * 60 * 60 * 1000,
   });
@@ -18,7 +19,7 @@ export function clearAuthCookie(response: Response) {
   response.clearCookie(authTokens.cookieName, {
     httpOnly: true,
     sameSite: "lax",
-    secure: false,
+    secure: env.cookieSecure,
     path: "/",
   });
 }

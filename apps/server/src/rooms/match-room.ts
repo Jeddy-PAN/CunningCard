@@ -1,5 +1,5 @@
 ﻿import type { Client } from "colyseus";
-import { Room } from "colyseus";
+import { Room, ServerError } from "colyseus";
 import {
   ANTE_AMOUNT,
   BETTING_ACTION_TIMEOUT_SEC,
@@ -12,6 +12,7 @@ import {
   MatchEndReason,
   MatchPlayerResult,
   MAX_CHALLENGE_COUNT,
+  MIN_RAISE_AMOUNT,
   PlayerActionType,
   PlayerRuntimeStatus,
   PlayerSeat,
@@ -34,14 +35,44 @@ import {
   type ServerEventMap,
 } from "@cunning-card/shared";
 
+import { authTokens } from "../modules/auth/auth.tokens.js";
 import { MatchRoomState } from "../schemas/match-room-state.js";
 import { prisma } from "../services/prisma.js";
+import {
+  buildRoomCode,
+  calculateEffectiveMaxRaise,
+  compareCards,
+  createDeck,
+  extractCookieValue,
+  formatCardText,
+  getOpponentSeat,
+  inferDeclareType,
+  shuffle,
+  uniqueSortedIndexes,
+} from "./game-rules.js";
 
 type JoinOptions = {
   authId?: string;
   displayName?: string;
   identityType?: IdentityType;
   roomCode?: string;
+};
+
+type RoomAuthIdentity = {
+  authId: string;
+  identityType: IdentityType;
+  displayName: string;
+};
+
+type RoomAuthContext = {
+  token?: string;
+  headers?: Record<string, string | string[] | undefined>;
+};
+
+type DisconnectedSeatEntry = {
+  previousStatus: PlayerRuntimeStatus | null;
+  secondsLeft: number;
+  interval: ReturnType<typeof setInterval> | null;
 };
 
 type RuntimePlayer = RoomPlayer & {
@@ -57,94 +88,6 @@ type ActingContext = {
 const START_COUNTDOWN_SECONDS = 3;
 const ROUND_SETTLE_DELAY_MS = 3000;
 const MATCH_FINISH_CLEANUP_DELAY_MS = ROUND_SETTLE_DELAY_MS * 2;
-const SUITS = ["S", "H", "D", "C"] as const;
-const RANKS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"] as const;
-const LOW_RANKS = new Set(["2", "3", "4", "5", "6", "7"]);
-
-function buildRoomCode(roomId: string) {
-  return roomId.replace(/[^A-Za-z0-9]/g, "").slice(0, 6).toUpperCase();
-}
-
-function shuffle<T>(items: T[]) {
-  const nextItems = [...items];
-
-  for (let index = nextItems.length - 1; index > 0; index -= 1) {
-    const swapIndex = Math.floor(Math.random() * (index + 1));
-    const current = nextItems[index];
-    nextItems[index] = nextItems[swapIndex];
-    nextItems[swapIndex] = current;
-  }
-
-  return nextItems;
-}
-
-function createDeck() {
-  const deck: string[] = [];
-
-  for (const suit of SUITS) {
-    for (const rank of RANKS) {
-      deck.push(`${suit}${rank}`);
-    }
-  }
-
-  return shuffle(deck);
-}
-
-function getOpponentSeat(seat: PlayerSeat) {
-  return seat === PlayerSeat.A ? PlayerSeat.B : PlayerSeat.A;
-}
-
-function getCardRank(card: string) {
-  return card.slice(1);
-}
-
-function formatCardText(card: string) {
-  return getCardRank(card);
-}
-
-function isHighCard(card: string) {
-  return !LOW_RANKS.has(getCardRank(card));
-}
-
-function inferDeclareType(handCards: string[]) {
-  const highCount = handCards.filter(isHighCard).length;
-
-  if (highCount === 2) {
-    return DeclareType.DoubleHigh;
-  }
-
-  if (highCount === 1) {
-    return DeclareType.Mixed;
-  }
-
-  return DeclareType.DoubleLow;
-}
-
-function compareCards(left: string, right: string) {
-  const leftRank = getCardRank(left);
-  const rightRank = getCardRank(right);
-
-  if (leftRank === rightRank) {
-    return 0;
-  }
-
-  if (leftRank === "2" && rightRank === "A") {
-    return 1;
-  }
-
-  if (leftRank === "A" && rightRank === "2") {
-    return -1;
-  }
-
-  return RANKS.indexOf(leftRank as (typeof RANKS)[number]) >
-    RANKS.indexOf(rightRank as (typeof RANKS)[number])
-    ? 1
-    : -1;
-}
-
-function uniqueSortedIndexes(indexes: number[]) {
-  return [...new Set(indexes)].sort((left, right) => left - right);
-}
 
 export class MatchRoom extends Room<MatchRoomState> {
   private readonly players = new Map<string, RuntimePlayer>();
@@ -154,13 +97,12 @@ export class MatchRoom extends Room<MatchRoomState> {
   private roundTransitionTimeout: ReturnType<typeof setTimeout> | null = null;
   private phaseTimeout: ReturnType<typeof setTimeout> | null = null;
   private phaseCountdownInterval: ReturnType<typeof setInterval> | null = null;
-  private reconnectCountdownInterval: ReturnType<typeof setInterval> | null = null;
+  private readonly disconnectedSeats = new Map<PlayerSeat, DisconnectedSeatEntry>();
+  private readonly playerCleanupTimeouts = new Map<PlayerSeat, ReturnType<typeof setTimeout>>();
   private gameState: GameState | null = null;
   private deck: string[] = [];
   private discardPile: string[] = [];
   private equalCheckCount = 0;
-  private reconnectingSeat: PlayerSeat | null = null;
-  private reconnectingPreviousStatus: PlayerRuntimeStatus | null = null;
   private pendingRoundNextFirstSeat: PlayerSeat | null = null;
   private matchStartedAt: Date | null = null;
   private hasPersistedMatchResult = false;
@@ -203,7 +145,54 @@ export class MatchRoom extends Room<MatchRoomState> {
     console.log(`[room:${this.roomId}] created with code ${state.roomCode}`);
   }
 
-  onJoin(client: Client, options: JoinOptions) {
+  async onAuth(
+    _client: Client,
+    _options: JoinOptions,
+    context: RoomAuthContext,
+  ): Promise<RoomAuthIdentity> {
+    const cookieToken = extractCookieValue(context?.headers?.cookie, authTokens.cookieName);
+    const token = cookieToken ?? context?.token ?? null;
+    const payload = authTokens.verify(token);
+
+    if (!payload) {
+      throw new ServerError(401, "Unauthorized");
+    }
+
+    if (payload.identityType === IdentityType.Guest) {
+      return {
+        authId: payload.guestId,
+        identityType: IdentityType.Guest,
+        displayName: payload.nickname,
+      };
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { id: payload.userId },
+      select: {
+        id: true,
+        nickname: true,
+        status: true,
+      },
+    });
+
+    if (!user || user.status !== "ACTIVE") {
+      throw new ServerError(401, "Unauthorized");
+    }
+
+    return {
+      authId: user.id,
+      identityType: IdentityType.Registered,
+      displayName: user.nickname,
+    };
+  }
+
+  onJoin(client: Client, _options: JoinOptions, auth?: RoomAuthIdentity) {
+    if (!auth) {
+      this.sendServerError(client, ErrorCode.Unauthorized, "Authentication required.");
+      client.leave();
+      return;
+    }
+
     const seat = this.getAvailableSeat();
     if (!seat) {
       this.sendServerError(client, ErrorCode.RoomFull, "Room is already full.");
@@ -214,9 +203,9 @@ export class MatchRoom extends Room<MatchRoomState> {
     const player: RuntimePlayer = {
       sessionId: client.sessionId,
       seat,
-      authId: options.authId?.trim() || null,
-      identityType: options.identityType ?? IdentityType.Guest,
-      displayName: options.displayName?.trim() || `Guest-${seat}`,
+      authId: auth.authId,
+      identityType: auth.identityType,
+      displayName: auth.displayName,
       isConnected: true,
       isReady: false,
     };
@@ -271,22 +260,20 @@ export class MatchRoom extends Room<MatchRoomState> {
         ? RECONNECT_TIMEOUT_SEC
         : ROOM_RECONNECT_TIMEOUT_SEC;
 
+    const disconnectedGamePlayer = this.getGamePlayerState(player.seat);
+    const previousStatus = disconnectedGamePlayer ? disconnectedGamePlayer.status : null;
+    if (disconnectedGamePlayer) {
+      disconnectedGamePlayer.status = PlayerRuntimeStatus.Disconnected;
+    }
+
     this.syncRoomStatus();
-    this.startReconnectWait(player.seat, reconnectTimeoutSeconds);
+    this.startReconnectWait(player.seat, reconnectTimeoutSeconds, previousStatus);
 
     if (wasReady) {
       this.broadcast("server:room.ready_changed", {
         seat: player.seat,
         isReady: false,
       } satisfies ServerEventMap["server:room.ready_changed"]);
-    }
-
-    const disconnectedGamePlayer = this.getGamePlayerState(player.seat);
-    if (disconnectedGamePlayer) {
-      this.reconnectingPreviousStatus = disconnectedGamePlayer.status;
-      disconnectedGamePlayer.status = PlayerRuntimeStatus.Disconnected;
-    } else {
-      this.reconnectingPreviousStatus = null;
     }
 
     this.broadcast("server:connection.opponent_disconnected", {});
@@ -300,6 +287,14 @@ export class MatchRoom extends Room<MatchRoomState> {
       this.handleReconnectTimeout(player.seat);
       console.log(`[room:${this.roomId}] player reconnect timed out: ${client.sessionId}`);
     }
+  }
+
+  onDispose() {
+    this.clearStartCountdown();
+    this.clearRoundTransition();
+    this.clearPhaseCountdown();
+    this.clearAllReconnectCountdowns();
+    this.clearAllPlayerCleanupTimeouts();
   }
 
   private handleSync(client: Client) {
@@ -329,6 +324,18 @@ export class MatchRoom extends Room<MatchRoomState> {
       return;
     }
 
+    if (
+      this.state.roomStatus !== RoomStatus.Waiting &&
+      this.state.roomStatus !== RoomStatus.Readying
+    ) {
+      this.sendServerError(
+        client,
+        ErrorCode.InvalidPhase,
+        "Cannot change ready state during or after a match.",
+      );
+      return;
+    }
+
     if (player.isReady) {
       this.sendServerError(client, ErrorCode.AlreadyReady, "Player is already ready.");
       return;
@@ -349,6 +356,18 @@ export class MatchRoom extends Room<MatchRoomState> {
   private handleUnready(client: Client) {
     const player = this.getPlayerBySessionId(client.sessionId);
     if (!player) {
+      return;
+    }
+
+    if (
+      this.state.roomStatus !== RoomStatus.Waiting &&
+      this.state.roomStatus !== RoomStatus.Readying
+    ) {
+      this.sendServerError(
+        client,
+        ErrorCode.InvalidPhase,
+        "Cannot change ready state during or after a match.",
+      );
       return;
     }
 
@@ -517,15 +536,24 @@ export class MatchRoom extends Room<MatchRoomState> {
     }
 
     const raiseAmount = payload.amount;
-    const diff = Math.max(0, context.opponentPlayer.currentBet - context.actingPlayer.currentBet);
+    const effectiveMaxRaise = calculateEffectiveMaxRaise(
+      context.actingPlayer.chips,
+      context.actingPlayer.currentBet,
+      context.opponentPlayer.chips,
+      context.opponentPlayer.currentBet,
+    );
 
-    if (!Number.isInteger(raiseAmount) || raiseAmount <= 0) {
+    if (!Number.isInteger(raiseAmount) || raiseAmount < MIN_RAISE_AMOUNT) {
       this.sendServerError(client, ErrorCode.InvalidBetAmount, "Raise amount must be a positive integer.");
       return;
     }
 
-    if (!this.canAfford(context.actingPlayer, diff + raiseAmount)) {
-      this.sendServerError(client, ErrorCode.InsufficientChips, "Not enough chips to raise.");
+    if (effectiveMaxRaise < MIN_RAISE_AMOUNT || raiseAmount > effectiveMaxRaise) {
+      this.sendServerError(
+        client,
+        ErrorCode.InsufficientChips,
+        "Raise amount exceeds effective chip limit.",
+      );
       return;
     }
 
@@ -592,9 +620,20 @@ export class MatchRoom extends Room<MatchRoomState> {
       return;
     }
 
-    const isDeclareTrue =
-      inferDeclareType(opponentPrivateState.handCards) === opponentPlayer.declaredType;
+    const revealedHandCards = [...opponentPrivateState.handCards];
+    const declaredType = opponentPlayer.declaredType;
+    const actualDeclareType = inferDeclareType(revealedHandCards);
+    const isDeclareTrue = actualDeclareType === declaredType;
     const extraPenalty = Math.min(actingPlayer.currentBet, opponentPlayer.chips);
+
+    this.gameState.revealedChallengeHand = {
+      challengerSeat: actingPlayer.seat,
+      targetSeat: opponentPlayer.seat,
+      declaredType,
+      actualDeclareType,
+      handCards: revealedHandCards,
+      isSuccess: !isDeclareTrue,
+    };
 
     if (isDeclareTrue) {
       actingPlayer.challengeCountLeft -= 1;
@@ -607,6 +646,9 @@ export class MatchRoom extends Room<MatchRoomState> {
         result: "FAIL",
         challengerId: actingPlayer.seat,
         targetId: opponentPlayer.seat,
+        declaredType,
+        actualDeclareType,
+        revealedHandCards,
       } satisfies ServerEventMap["server:game.challenge_result"]);
 
       this.finishRound(
@@ -626,6 +668,9 @@ export class MatchRoom extends Room<MatchRoomState> {
       result: "SUCCESS",
       challengerId: actingPlayer.seat,
       targetId: opponentPlayer.seat,
+      declaredType,
+      actualDeclareType,
+      revealedHandCards,
     } satisfies ServerEventMap["server:game.challenge_result"]);
 
     this.finishRound(
@@ -769,38 +814,83 @@ export class MatchRoom extends Room<MatchRoomState> {
     }
   }
 
-  private clearReconnectCountdown() {
-    if (!this.reconnectCountdownInterval) {
+  private clearReconnectCountdownForSeat(seat: PlayerSeat) {
+    const entry = this.disconnectedSeats.get(seat);
+    if (!entry) {
+      return null;
+    }
+
+    if (entry.interval) {
+      clearInterval(entry.interval);
+    }
+
+    this.disconnectedSeats.delete(seat);
+    return entry;
+  }
+
+  private clearAllReconnectCountdowns() {
+    for (const entry of this.disconnectedSeats.values()) {
+      if (entry.interval) {
+        clearInterval(entry.interval);
+      }
+    }
+
+    this.disconnectedSeats.clear();
+  }
+
+  private clearPlayerCleanupTimeout(seat: PlayerSeat) {
+    const timer = this.playerCleanupTimeouts.get(seat);
+    if (!timer) {
       return;
     }
 
-    clearInterval(this.reconnectCountdownInterval);
-    this.reconnectCountdownInterval = null;
+    clearTimeout(timer);
+    this.playerCleanupTimeouts.delete(seat);
   }
 
-  private startReconnectWait(seat: PlayerSeat, timeoutSeconds: number) {
-    this.clearReconnectCountdown();
-    this.reconnectingSeat = seat;
+  private clearAllPlayerCleanupTimeouts() {
+    for (const timer of this.playerCleanupTimeouts.values()) {
+      clearTimeout(timer);
+    }
+
+    this.playerCleanupTimeouts.clear();
+  }
+
+  private startReconnectWait(
+    seat: PlayerSeat,
+    timeoutSeconds: number,
+    previousStatus: PlayerRuntimeStatus | null,
+  ) {
+    this.clearReconnectCountdownForSeat(seat);
 
     if (this.gameState) {
       this.gameState.countdown = 0;
     }
 
-    let remainingSeconds = timeoutSeconds;
+    const entry: DisconnectedSeatEntry = {
+      previousStatus,
+      secondsLeft: timeoutSeconds,
+      interval: null,
+    };
+    this.disconnectedSeats.set(seat, entry);
+
     this.broadcast("server:connection.reconnect_countdown", {
-      secondsLeft: remainingSeconds,
+      secondsLeft: entry.secondsLeft,
     } satisfies ServerEventMap["server:connection.reconnect_countdown"]);
 
-    this.reconnectCountdownInterval = setInterval(() => {
-      remainingSeconds -= 1;
+    entry.interval = setInterval(() => {
+      entry.secondsLeft -= 1;
 
-      if (remainingSeconds <= 0) {
-        this.clearReconnectCountdown();
+      if (entry.secondsLeft <= 0) {
+        if (entry.interval) {
+          clearInterval(entry.interval);
+          entry.interval = null;
+        }
         return;
       }
 
       this.broadcast("server:connection.reconnect_countdown", {
-        secondsLeft: remainingSeconds,
+        secondsLeft: entry.secondsLeft,
       } satisfies ServerEventMap["server:connection.reconnect_countdown"]);
     }, 1000);
   }
@@ -887,6 +977,7 @@ export class MatchRoom extends Room<MatchRoomState> {
       pot: 0,
       countdown: 0,
       discardCount: 0,
+      discardCards: [],
       players: seatedPlayers.map((player) => ({
         seat: player.seat,
         chips: INITIAL_CHIPS,
@@ -901,6 +992,7 @@ export class MatchRoom extends Room<MatchRoomState> {
         A: null,
         B: null,
       },
+      revealedChallengeHand: null,
       lastResolution: null,
     };
 
@@ -929,8 +1021,6 @@ export class MatchRoom extends Room<MatchRoomState> {
 
     this.equalCheckCount = 0;
     this.pendingRoundNextFirstSeat = null;
-    this.matchStartedAt = new Date();
-    this.hasPersistedMatchResult = false;
     this.state.roomStatus = RoomStatus.Playing;
     this.gameState.phase = RoundPhase.Dealing;
     this.gameState.currentTurnSeat = null;
@@ -941,8 +1031,10 @@ export class MatchRoom extends Room<MatchRoomState> {
       A: null,
       B: null,
     };
+    this.gameState.revealedChallengeHand = null;
     this.gameState.lastResolution = null;
     this.gameState.discardCount = this.discardPile.length;
+    this.gameState.discardCards = [...this.discardPile];
 
     const pendingRebuildSeat = this.findPendingRebuildSeat();
     if (pendingRebuildSeat) {
@@ -975,8 +1067,10 @@ export class MatchRoom extends Room<MatchRoomState> {
       A: null,
       B: null,
     };
+    this.gameState.revealedChallengeHand = null;
     this.gameState.lastResolution = null;
     this.gameState.discardCount = this.discardPile.length;
+    this.gameState.discardCards = [...this.discardPile];
 
     for (const player of this.gameState.players) {
       const privateState = this.getPrivateStateBySeat(player.seat);
@@ -1239,6 +1333,10 @@ export class MatchRoom extends Room<MatchRoomState> {
   }
 
   private applyCall(context: ActingContext) {
+    if (!this.gameState) {
+      return;
+    }
+
     const diff = context.opponentPlayer.currentBet - context.actingPlayer.currentBet;
 
     if (diff <= 0) {
@@ -1252,15 +1350,14 @@ export class MatchRoom extends Room<MatchRoomState> {
     this.broadcastActionApplied(context.actingPlayer.seat, PlayerActionType.Call, callAmount);
 
     if (callAmount < diff) {
-      context.opponentPlayer.status = PlayerRuntimeStatus.Waiting;
-      this.resolveReveal();
-      return;
+      const excess = diff - callAmount;
+      context.opponentPlayer.chips += excess;
+      context.opponentPlayer.currentBet -= excess;
+      this.gameState.pot = Math.max(0, this.gameState.pot - excess);
     }
 
-    this.equalCheckCount = 1;
-    this.setCurrentTurn(context.opponentPlayer.seat);
-    this.broadcastRoomSnapshot();
-    this.startBettingTurnCountdown();
+    context.opponentPlayer.status = PlayerRuntimeStatus.Waiting;
+    this.resolveReveal();
   }
 
   private applyRaise(context: ActingContext, raiseAmount: number) {
@@ -1474,6 +1571,7 @@ export class MatchRoom extends Room<MatchRoomState> {
       summary,
     };
     this.gameState.discardCount = this.discardPile.length;
+    this.gameState.discardCards = [...this.discardPile];
     this.pendingRoundNextFirstSeat = nextFirstSeat;
 
     this.broadcastPrivateStates();
@@ -1586,7 +1684,9 @@ export class MatchRoom extends Room<MatchRoomState> {
   }
 
   private schedulePlayerCleanup(seat: PlayerSeat, delayMs = ROUND_SETTLE_DELAY_MS) {
-    setTimeout(() => {
+    this.clearPlayerCleanupTimeout(seat);
+    const timer = setTimeout(() => {
+      this.playerCleanupTimeouts.delete(seat);
       const player = this.getPlayerBySeat(seat);
       if (!player) {
         return;
@@ -1594,6 +1694,7 @@ export class MatchRoom extends Room<MatchRoomState> {
 
       this.finalizePlayerLeave(player);
     }, delayMs);
+    this.playerCleanupTimeouts.set(seat, timer);
   }
 
   private handlePlayerQuit(player: RuntimePlayer) {
@@ -1650,14 +1751,15 @@ export class MatchRoom extends Room<MatchRoomState> {
 
     this.clearPhaseCountdown();
     this.clearRoundTransition();
-    this.clearReconnectCountdown();
-    this.reconnectingSeat = null;
-    this.reconnectingPreviousStatus = null;
+    this.clearAllReconnectCountdowns();
+    this.clearAllPlayerCleanupTimeouts();
     this.rematchRequestedSeats.clear();
     this.deck = createDeck();
     this.discardPile = [];
     this.equalCheckCount = 0;
     this.pendingRoundNextFirstSeat = null;
+    this.matchStartedAt = new Date();
+    this.hasPersistedMatchResult = false;
     this.state.roomStatus = RoomStatus.Playing;
 
     const firstSeatThisRound = Math.random() > 0.5 ? PlayerSeat.A : PlayerSeat.B;
@@ -1671,6 +1773,7 @@ export class MatchRoom extends Room<MatchRoomState> {
       pot: 0,
       countdown: 0,
       discardCount: 0,
+      discardCards: [],
       players: seatedPlayers.map((player) => ({
         seat: player.seat,
         chips: INITIAL_CHIPS,
@@ -1685,6 +1788,7 @@ export class MatchRoom extends Room<MatchRoomState> {
         A: null,
         B: null,
       },
+      revealedChallengeHand: null,
       lastResolution: null,
     };
 
@@ -1894,14 +1998,13 @@ export class MatchRoom extends Room<MatchRoomState> {
   private resetMatchContext() {
     this.clearPhaseCountdown();
     this.clearRoundTransition();
-    this.clearReconnectCountdown();
+    this.clearAllReconnectCountdowns();
+    this.clearAllPlayerCleanupTimeouts();
     this.gameState = null;
     this.deck = [];
     this.discardPile = [];
     this.equalCheckCount = 0;
     this.rematchRequestedSeats.clear();
-    this.reconnectingSeat = null;
-    this.reconnectingPreviousStatus = null;
     this.pendingRoundNextFirstSeat = null;
     this.matchStartedAt = null;
     this.hasPersistedMatchResult = false;
@@ -1919,7 +2022,7 @@ export class MatchRoom extends Room<MatchRoomState> {
   }
 
   private rejectIfReconnectPending(client: Client) {
-    if (!this.reconnectingSeat) {
+    if (this.disconnectedSeats.size === 0) {
       return false;
     }
 
@@ -1937,21 +2040,18 @@ export class MatchRoom extends Room<MatchRoomState> {
       return;
     }
 
+    const disconnectedEntry = this.clearReconnectCountdownForSeat(seat);
     player.isConnected = true;
-    this.clearReconnectCountdown();
-    this.reconnectingSeat = null;
     this.syncRoomStatus();
 
     const gamePlayer = this.getGamePlayerState(seat);
     if (gamePlayer) {
       gamePlayer.status =
-        this.reconnectingPreviousStatus ??
+        disconnectedEntry?.previousStatus ??
         (this.gameState?.currentTurnSeat === seat
           ? PlayerRuntimeStatus.Acting
           : PlayerRuntimeStatus.Waiting);
     }
-
-    this.reconnectingPreviousStatus = null;
 
     const client = this.clients.find((item) => item.sessionId === player.sessionId);
     if (client) {
@@ -1960,7 +2060,10 @@ export class MatchRoom extends Room<MatchRoomState> {
 
     this.broadcast("server:connection.opponent_reconnected", {});
     this.broadcastRoomSnapshot();
-    this.resumePausedFlow();
+
+    if (this.disconnectedSeats.size === 0) {
+      this.resumePausedFlow();
+    }
   }
 
   private resumePausedFlow() {
@@ -2006,14 +2109,13 @@ export class MatchRoom extends Room<MatchRoomState> {
   }
 
   private handleReconnectTimeout(seat: PlayerSeat) {
+    this.clearReconnectCountdownForSeat(seat);
+
     const player = this.getPlayerBySeat(seat);
     if (!player) {
       return;
     }
 
-    this.clearReconnectCountdown();
-    this.reconnectingSeat = null;
-    this.reconnectingPreviousStatus = null;
     this.broadcast("server:connection.reconnect_failed", {});
 
     if (this.gameState && this.state.roomStatus === RoomStatus.Playing) {
@@ -2048,13 +2150,9 @@ export class MatchRoom extends Room<MatchRoomState> {
     this.clearStartCountdown();
     this.clearRoundTransition();
     this.clearPhaseCountdown();
-    this.clearReconnectCountdown();
+    this.clearReconnectCountdownForSeat(player.seat);
+    this.clearPlayerCleanupTimeout(player.seat);
     this.rematchRequestedSeats.delete(player.seat);
-
-    if (this.reconnectingSeat === player.seat) {
-      this.reconnectingSeat = null;
-      this.reconnectingPreviousStatus = null;
-    }
 
     if (this.players.size < 2) {
       this.resetMatchContext();
@@ -2094,8 +2192,16 @@ export class MatchRoom extends Room<MatchRoomState> {
       game: this.gameState
         ? {
             ...this.gameState,
+            discardCount: this.discardPile.length,
+            discardCards: [...this.discardPile],
             players: this.gameState.players.map((player) => ({ ...player })),
             revealedSelectedCards: { ...this.gameState.revealedSelectedCards },
+            revealedChallengeHand: this.gameState.revealedChallengeHand
+              ? {
+                  ...this.gameState.revealedChallengeHand,
+                  handCards: [...this.gameState.revealedChallengeHand.handCards],
+                }
+              : null,
             lastResolution: this.gameState.lastResolution
               ? { ...this.gameState.lastResolution }
               : null,

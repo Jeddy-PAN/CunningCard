@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { RoomStatus } from "@cunning-card/shared";
-import { computed, onMounted, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 
 import AppButton from "../components/base/AppButton.vue";
 import iconCancelReady from "../assets/game/icons/icon_cancel_ready.svg";
 import iconReady from "../assets/game/icons/icon_ready.svg";
 import iconUser from "../assets/game/icons/icon_user.svg";
-import tableBgMain from "../assets/game/table/table_bg_main.webp";
+import loungeBgGold from "../assets/game/table/lounge_bg_gold.png";
 import { buildRealtimeIdentity, normalizeRoomCode } from "../services/realtime";
 import { useAuthStore } from "../stores/auth";
 import { useConnectionStore } from "../stores/connection";
@@ -18,6 +18,9 @@ const router = useRouter();
 const authStore = useAuthStore();
 const connectionStore = useConnectionStore();
 const roomStore = useRoomStore();
+
+const isCopiedNotice = ref(false);
+let copiedTimer: ReturnType<typeof setTimeout> | null = null;
 
 const hasConnectedOpponent = computed(() => roomStore.opponentPlayer?.isConnected ?? false);
 const isCountdownOpen = computed(
@@ -111,6 +114,26 @@ async function handleBackToLanding() {
   await router.push({ name: "landing" });
 }
 
+async function handleCopyRoomCode() {
+  if (!roomStore.roomCode || typeof navigator === "undefined" || !navigator.clipboard) {
+    return;
+  }
+
+  try {
+    await navigator.clipboard.writeText(roomStore.roomCode);
+    isCopiedNotice.value = true;
+    if (copiedTimer) {
+      clearTimeout(copiedTimer);
+    }
+    copiedTimer = setTimeout(() => {
+      isCopiedNotice.value = false;
+      copiedTimer = null;
+    }, 2000);
+  } catch {
+    // Ignore clipboard permission errors silently
+  }
+}
+
 watch(
   () => roomStore.roomStatus,
   async (nextStatus) => {
@@ -131,14 +154,20 @@ onMounted(() => {
 </script>
 
 <template>
-  <main class="room-page" :style="{ '--room-bg': `url(${tableBgMain})` }">
+  <main class="room-page" :style="{ '--room-bg': `url(${loungeBgGold})` }">
     <section v-if="roomStore.roomState" class="room-page__shell">
       <header class="room-page__header">
-        <p class="room-page__title">CUNNING CARD</p>
-        <p class="room-page__room-code">
-          <span>房间号</span>
+        <p class="room-page__title">CUNNING CARD · 诡牌对局室</p>
+        <button
+          class="room-page__room-code"
+          type="button"
+          title="点击复制房间号"
+          @click="handleCopyRoomCode"
+        >
+          <span class="room-page__room-code-label">房间号</span>
           <strong>{{ roomStore.roomCode || "------" }}</strong>
-        </p>
+          <span class="room-page__copy-pill">{{ isCopiedNotice ? "已复制" : "复制" }}</span>
+        </button>
       </header>
 
       <section class="room-page__players">
@@ -148,7 +177,10 @@ onMounted(() => {
           </div>
         </Transition>
 
-        <article class="room-page__player-card">
+        <article
+          class="room-page__player-card"
+          :class="{ 'room-page__player-card--ready': roomStore.opponentPlayer?.isReady }"
+        >
           <div v-if="roomStore.opponentPlayer" class="room-page__avatar">
             <img :src="iconUser" alt="" />
           </div>
@@ -157,13 +189,28 @@ onMounted(() => {
           </p>
           <div
             class="room-page__status"
-            :class="{ 'room-page__status--waiting': !roomStore.opponentPlayer }"
+            :class="{
+              'room-page__status--waiting': !roomStore.opponentPlayer,
+              'room-page__status--ready': roomStore.opponentPlayer?.isReady,
+            }"
           >
             <img :src="statusIcon(roomStore.opponentPlayer?.isReady)" alt="" />
+            <span>{{
+              !roomStore.opponentPlayer
+                ? "空位"
+                : roomStore.opponentPlayer.isReady
+                  ? "已准备"
+                  : "未准备"
+            }}</span>
           </div>
         </article>
 
-        <article class="room-page__player-card room-page__player-card--self">
+        <div class="room-page__vs-badge" aria-hidden="true">VS</div>
+
+        <article
+          class="room-page__player-card room-page__player-card--self"
+          :class="{ 'room-page__player-card--ready': roomStore.localPlayer?.isReady }"
+        >
           <div class="room-page__avatar">
             <img :src="iconUser" alt="" />
           </div>
@@ -171,8 +218,12 @@ onMounted(() => {
             <span>{{ displayName(roomStore.localPlayer?.displayName) }}</span>
             <span class="room-page__self-badge">我</span>
           </p>
-          <div class="room-page__status">
+          <div
+            class="room-page__status"
+            :class="{ 'room-page__status--ready': roomStore.localPlayer?.isReady }"
+          >
             <img :src="statusIcon(roomStore.localPlayer?.isReady)" alt="" />
+            <span>{{ roomStore.localPlayer?.isReady ? "已准备" : "未准备" }}</span>
           </div>
         </article>
       </section>
@@ -213,8 +264,8 @@ onMounted(() => {
   place-items: center;
   overflow: hidden;
   background:
-    linear-gradient(180deg, rgba(4, 10, 8, 0.84), rgba(4, 10, 8, 0.94)),
-    radial-gradient(circle at top, rgba(211, 178, 91, 0.16), transparent 36%),
+    radial-gradient(circle at top, rgba(211, 178, 91, 0.16), transparent 44%),
+    linear-gradient(180deg, rgba(4, 10, 8, 0.42), rgba(4, 10, 8, 0.88)),
     var(--room-bg) center / cover no-repeat;
 }
 
@@ -248,30 +299,66 @@ onMounted(() => {
 }
 
 .room-page__room-code {
-  display: grid;
-  justify-items: center;
-  gap: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px 8px 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(211, 178, 91, 0.36);
+  background: rgba(8, 18, 14, 0.84);
+  cursor: pointer;
+  transition: border-color 160ms ease, transform 160ms ease;
 }
 
-.room-page__room-code span {
-  color: rgba(242, 239, 232, 0.68);
-  font-size: clamp(0.75rem, 2vw, 0.84rem);
-  letter-spacing: 0.08em;
+.room-page__room-code:hover {
+  border-color: rgba(250, 227, 156, 0.64);
+  transform: translateY(-1px);
+}
+
+.room-page__room-code-label {
+  color: rgba(244, 239, 226, 0.64);
+  font-size: clamp(0.74rem, 1.8vw, 0.84rem);
 }
 
 .room-page__room-code strong {
-  color: #f2efe8;
-  font-size: clamp(1.8rem, 8vw, 3.2rem);
-  font-weight: 700;
+  color: #fae39c;
+  font-size: clamp(1.4rem, 5vw, 2.2rem);
+  font-weight: 800;
   letter-spacing: 0.16em;
+  line-height: 1;
+}
+
+.room-page__copy-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(211, 178, 91, 0.18);
+  border: 1px solid rgba(211, 178, 91, 0.34);
+  color: #fae39c;
+  font-size: 0.72rem;
+  font-weight: 700;
 }
 
 .room-page__players {
   position: relative;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: clamp(12px, 3vw, 24px);
-  align-items: stretch;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: clamp(10px, 2.2vw, 20px);
+  align-items: center;
+}
+
+.room-page__vs-badge {
+  width: clamp(38px, 7vw, 48px);
+  height: clamp(38px, 7vw, 48px);
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  font-family: var(--cc-font-display);
+  font-size: clamp(0.86rem, 2.4vw, 1.05rem);
+  font-weight: 800;
+  color: #161108;
+  background: linear-gradient(180deg, #fae39c 0%, #c49533 100%);
+  border: 2px solid #fff2c4;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
 }
 
 .room-page__player-card {
@@ -279,22 +366,30 @@ onMounted(() => {
   justify-items: center;
   align-content: center;
   gap: clamp(12px, 2vh, 18px);
-  min-height: clamp(170px, 26vh, 280px);
+  min-height: clamp(180px, 28vh, 290px);
   padding: clamp(14px, 3vw, 20px) 12px;
-  border-radius: clamp(16px, 3vw, 24px);
-  border: 3px solid rgba(211, 178, 91, 0.88);
+  border-radius: clamp(18px, 3vw, 24px);
+  border: 2px solid rgba(211, 178, 91, 0.38);
   background:
-    linear-gradient(180deg, rgba(39, 31, 12, 0.22), rgba(8, 18, 15, 0.92)),
-    rgba(7, 19, 16, 0.9);
+    radial-gradient(circle at top, rgba(211, 178, 91, 0.1), transparent 52%),
+    linear-gradient(180deg, rgba(16, 36, 28, 0.92), rgba(7, 17, 13, 0.96));
   box-shadow:
-    0 22px 48px rgba(0, 0, 0, 0.28),
-    inset 0 0 0 1px rgba(255, 231, 164, 0.08);
+    0 22px 48px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(250, 227, 156, 0.12);
+  transition: border-color 200ms ease, box-shadow 200ms ease;
+}
+
+.room-page__player-card--ready {
+  border-color: rgba(250, 227, 156, 0.84);
+  box-shadow:
+    0 22px 48px rgba(0, 0, 0, 0.34),
+    0 0 20px rgba(211, 178, 91, 0.2);
 }
 
 .room-page__player-card--self {
   background:
-    linear-gradient(180deg, rgba(68, 52, 18, 0.3), rgba(9, 18, 15, 0.94)),
-    rgba(7, 19, 16, 0.9);
+    radial-gradient(circle at top, rgba(211, 178, 91, 0.16), transparent 52%),
+    linear-gradient(180deg, rgba(20, 44, 34, 0.94), rgba(8, 19, 15, 0.96));
 }
 
 .room-page__avatar {
@@ -344,12 +439,22 @@ onMounted(() => {
 }
 
 .room-page__status {
-  width: 44px;
-  height: 44px;
-  border-radius: 14px;
-  display: grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
   background: rgba(242, 239, 232, 0.06);
+  border: 1px solid rgba(211, 178, 91, 0.16);
+  color: rgba(244, 239, 226, 0.72);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.room-page__status--ready {
+  background: rgba(211, 178, 91, 0.18);
+  border-color: rgba(250, 227, 156, 0.52);
+  color: #fae39c;
 }
 
 .room-page__status--waiting {
@@ -357,8 +462,8 @@ onMounted(() => {
 }
 
 .room-page__status img {
-  width: 22px;
-  height: 22px;
+  width: 16px;
+  height: 16px;
   object-fit: contain;
 }
 

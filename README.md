@@ -167,7 +167,7 @@
 7. Postman
 
 ### 本地开发环境建议
-1. 开发系统：Windows 11
+1. 开发系统：macOS 或 Windows 11
 2. 前端默认开发端口：5173
 3. 后端默认开发端口：2567
 4. PostgreSQL 建议通过 Docker 容器启动
@@ -200,6 +200,182 @@
 
 ---
 
+## 本地安装与启动
+
+### 环境要求
+1. Node.js：推荐 `24.14.1 LTS`
+2. pnpm：项目声明版本为 `10.33.0`
+3. Docker Desktop：用于本地 PostgreSQL
+4. Git
+5. Chrome 或其他现代浏览器
+
+当前项目是 pnpm workspace，包含：
+1. `@cunning-card/web`
+2. `@cunning-card/server`
+3. `@cunning-card/shared`
+
+`@cunning-card/shared` 的 package 入口指向 `dist/`，因此首次运行后端或前端前，需要先生成共享包产物。
+
+### 安装 Node.js 与 pnpm
+如果使用 `nvm`：
+
+```bash
+nvm install 24.14.1
+nvm use 24.14.1
+node --version
+```
+
+安装项目指定的 pnpm：
+
+```bash
+npm install -g pnpm@10.33.0
+pnpm --version
+```
+
+### 安装项目依赖
+在仓库根目录执行：
+
+```bash
+cd CunningCard
+pnpm install
+```
+
+### 准备环境变量
+```bash
+cp .env.example .env
+cp apps/server/.env.example apps/server/.env
+```
+
+默认本地数据库连接为：
+
+```text
+postgresql://postgres:postgres@localhost:5432/cunningcard
+```
+
+### 启动 PostgreSQL
+```bash
+docker compose -f infra/docker/docker-compose.dev.yml up -d
+docker ps
+```
+
+`docker ps` 中应能看到 `cunningcard-postgres`，并且端口映射为 `5432->5432`。
+
+如果 PostgreSQL 容器反复重启，先查看日志：
+
+```bash
+docker logs --tail 80 cunningcard-postgres
+```
+
+本项目的 PostgreSQL 18 compose 配置应将 volume 挂载到 `/var/lib/postgresql`。如果本地旧 volume 已用错误路径初始化过，可以清空本地开发库后重建：
+
+```bash
+docker compose -f infra/docker/docker-compose.dev.yml down -v
+docker compose -f infra/docker/docker-compose.dev.yml up -d
+```
+
+### 初始化 Prisma
+```bash
+pnpm --filter @cunning-card/server prisma:generate
+pnpm --filter @cunning-card/server prisma:migrate:dev
+```
+
+如只需要按当前 schema 同步本地库，也可以使用：
+
+```bash
+pnpm --filter @cunning-card/server prisma:push
+```
+
+### 构建共享包
+```bash
+pnpm --filter @cunning-card/shared build
+```
+
+这一步会生成 `packages/shared/dist/index.js`。如果缺少该文件，后端启动时会报类似错误：
+
+```text
+ERR_MODULE_NOT_FOUND: Cannot find module ... @cunning-card/shared/dist/index.js
+```
+
+### 启动开发服务
+后端：
+
+```bash
+pnpm dev:server
+```
+
+后端默认地址：
+
+```text
+http://localhost:2567
+```
+
+前端：
+
+```bash
+pnpm dev:web
+```
+
+前端默认地址：
+
+```text
+http://localhost:5173
+```
+
+### 验证步骤
+检查 PostgreSQL 容器：
+
+```bash
+docker ps
+docker logs --tail 50 cunningcard-postgres
+```
+
+检查 HTTP 健康接口：
+
+```bash
+curl http://localhost:2567/api/v1/health
+```
+
+期望返回：
+
+```json
+{
+  "success": true,
+  "data": {
+    "status": "ok"
+  }
+}
+```
+
+检查后端 TypeScript 构建：
+
+```bash
+pnpm build:server
+```
+
+检查前端 TypeScript 与 Vite 构建：
+
+```bash
+pnpm build:web
+```
+
+检查全部 workspace 构建：
+
+```bash
+pnpm build
+```
+
+### 常见问题
+1. `P1001: Can't reach database server at localhost:5432`
+   通常表示 PostgreSQL 容器未启动、正在重启，或端口被占用。先执行 `docker ps` 和 `docker logs --tail 80 cunningcard-postgres`。
+
+2. `ERR_MODULE_NOT_FOUND ... @cunning-card/shared/dist/index.js`
+   表示共享包未构建。执行 `pnpm --filter @cunning-card/shared build` 后再启动。
+
+3. pnpm 自动切换版本失败
+   项目声明 `pnpm@10.33.0`。如果本机全局 pnpm 版本不同且自动切换失败，优先执行 `npm install -g pnpm@10.33.0`，再重新运行项目命令。
+
+---
+
 ## 项目结构
 
 ### 根目录结构
@@ -214,8 +390,11 @@ CunningCard/
     docker/
     nginx/
   docs/
+  tools/
   .env.example
+  .gitignore
   package.json
+  pnpm-lock.yaml
   pnpm-workspace.yaml
   README.md
 ```
@@ -239,33 +418,33 @@ CunningCard/
 apps/web/
   public/
   src/
-    app/
     assets/
     components/
     features/
     game/
     pages/
     router/
+    services/
     stores/
     styles/
     utils/
     main.ts
 ```
 
-1. `app`
-   放应用级初始化逻辑。
-2. `assets`
+1. `assets`
    放图片、纹理、音效等静态资源。
-3. `components`
-   放通用组件。
-4. `features`
-   放业务功能模块，例如匹配、房间、结算等。
-5. `game`
+2. `components`
+   放基础组件、布局组件和游戏领域组件。
+3. `features`
+   放业务功能模块，例如认证、规则弹窗和对局页面组合逻辑。
+4. `game`
    放牌桌核心前端逻辑和后续 PixiJS 场景代码。
-6. `pages`
+5. `pages`
    放页面级组件。
-7. `router`
+6. `router`
    放路由配置。
+7. `services`
+   放 HTTP 与 Colyseus 实时连接相关封装。
 8. `stores`
    放 Pinia 全局状态。
 9. `styles`
@@ -281,12 +460,11 @@ apps/server/
   src/
     app/
     config/
-    core/
     modules/
+      auth/
     rooms/
     schemas/
     services/
-    utils/
     main.ts
 ```
 
@@ -296,18 +474,14 @@ apps/server/
    放服务启动和应用装配逻辑。
 3. `config`
    放环境变量和配置读取逻辑。
-4. `core`
-   放游戏规则引擎、状态机和结算核心逻辑。
-5. `modules`
+4. `modules`
    放偏业务接口的模块，例如用户、战绩等。
-6. `rooms`
+5. `rooms`
    放 Colyseus 房间定义。
-7. `schemas`
+6. `schemas`
    放 Colyseus 状态同步结构。
-8. `services`
-   放匹配、计时器、随机逻辑等服务层代码。
-9. `utils`
-   放后端通用工具函数。
+7. `services`
+   放 Prisma 等后端服务层封装。
 
 ### Shared 结构
 ```text
@@ -316,7 +490,13 @@ packages/shared/
     constants/
     enums/
     protocol/
+      http/
+      realtime/
     types/
+      auth/
+      game/
+      records/
+      room/
     index.ts
 ```
 

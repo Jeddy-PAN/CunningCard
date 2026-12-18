@@ -143,6 +143,7 @@ export const useAuthStore = defineStore("auth", () => {
 
     if (result.ok) {
       setAuthState(result.data.user, null);
+      await hydrateSession();
     }
 
     return result;
@@ -153,6 +154,7 @@ export const useAuthStore = defineStore("auth", () => {
 
     if (result.ok) {
       setAuthState(result.data.user, null);
+      await hydrateSession();
     }
 
     return result;

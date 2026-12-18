@@ -17,9 +17,8 @@
 
 1. 对局页当前以 Vue DOM + CSS 布局为主，已对齐 `docs/game-page-layout-v1.0.md`
 2. `pixi.js` 依赖已接入，但尚未承担正式牌桌动画与逐帧表现
-3. 当前固定加注按钮为 `1 / 5 / 10 / 50`
-4. `all-in` 与自定义加注交互保留到后续版本
-5. 卡牌牌面当前采用卡框 PNG + 点数/花色 SVG 动态拼装
+3. 加注采用横向筹码滑动条浮层（支持最低 1 筹码、`-`/`+` 微调、`All-in` 与双方有效筹码上限）
+4. 卡牌牌面当前采用卡框 PNG + 点数/花色 SVG 动态拼装
 
 ## 目录重点
 
@@ -49,8 +48,8 @@ pnpm --filter @cunning-card/web exec vue-tsc -b
 
 ## 相关文档
 
-1. [项目总览](C:/Apps/CunningCard/README.md)
-2. [前端结构](C:/Apps/CunningCard/docs/frontend-structure-v1.0.md)
-3. [前端工程规范](C:/Apps/CunningCard/docs/frontend-engineering-v1.0.md)
-4. [GamePage 布局蓝图](C:/Apps/CunningCard/docs/game-page-layout-v1.0.md)
-5. [美术资源规范](C:/Apps/CunningCard/docs/art-assets-spec-v1.0.md)
+1. [项目总览](../../README.md)
+2. [前端结构](../../docs/frontend-structure-v1.0.md)
+3. [前端工程规范](../../docs/frontend-engineering-v1.0.md)
+4. [GamePage 布局蓝图](../../docs/game-page-layout-v1.0.md)
+5. [美术资源规范](../../docs/art-assets-spec-v1.0.md)
