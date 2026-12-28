@@ -278,7 +278,6 @@ CunningCard/
   docs/                         # 产品、规则、协议、布局、部署与运维文档
     assets/screenshots/         # README 展示截图（已由 .dockerignore 排除）
     fix-plan/                   # 各阶段修复、重构与功能交付记录
-  tools/                        # 辅助脚本
   .env.example                  # 本地开发环境变量示例
   .env.production.example       # 生产环境变量示例
   package.json
