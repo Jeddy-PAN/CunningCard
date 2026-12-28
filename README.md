@@ -529,7 +529,7 @@ packages/shared/
 
 ---
 
-> 生产环境一体化部署（`infra/docker/docker-compose.prod.yml` 与 `.env.production.example`）请查阅 [docs/deploy-prod.md](./docs/deploy-prod.md)。
+> 生产环境一体化部署（`infra/docker/docker-compose.prod.yml` 与 `.env.production.example`）请查阅 [docs/deploy-prod.md](./docs/deploy-prod.md)；日常 Dev / Staging / Prod 环境切换、发版回滚与排障命令手册见 [docs/ops-runbook.md](./docs/ops-runbook.md)。
 
 ## 文档导航
 
@@ -566,6 +566,8 @@ packages/shared/
    问题定位分类、各阶段修复/重构与功能交付记录（含本地多端口并存备忘）。
 16. `docs/deploy-prod.md`
    生产环境容器化（Docker Compose + Nginx + WebSocket 反代）部署指南。
+17. `docs/ops-runbook.md`
+   Dev / Staging / Prod 环境隔离、发版回滚、数据库备份恢复与排障运维手册。
 
 ### 文档关系
 1. 产品定义文档回答“V1.0 做什么、不做什么”。
@@ -595,5 +597,6 @@ packages/shared/
 14. `docs/art-assets-spec-v1.0.md`
 15. `docs/fix-plan/README.md`
 16. `docs/deploy-prod.md`
+17. `docs/ops-runbook.md`
 
 ---

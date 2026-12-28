@@ -34,6 +34,8 @@
    问题修复、规则对齐、安全加固、UI 重构与阶段交付记录。
 15. [deploy-prod.md](./deploy-prod.md)
    生产环境 Docker Compose + Nginx + WebSocket 反向代理部署指南。
+16. [ops-runbook.md](./ops-runbook.md)
+   Dev / Staging / Prod 环境隔离、发版回滚、数据库备份恢复与日常排障命令手册。
 
 ## 建议阅读顺序
 
@@ -48,3 +50,4 @@
 9. 美术资源规范
 10. 分阶段修复与重构记录（`fix-plan`）
 11. 生产环境部署指南（`deploy-prod.md`）
+12. 运维与环境切换手册（`ops-runbook.md`）

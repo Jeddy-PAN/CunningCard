@@ -1,6 +1,6 @@
 # CunningCard 生产环境部署指南
 
-本文档说明如何使用 `infra/docker/docker-compose.prod.yml` 一键部署 PostgreSQL + Node/Colyseus 后端 + Nginx SPA 前端（含 HTTP 与 WebSocket 同源反代）。
+本文档说明如何使用 `infra/docker/docker-compose.prod.yml` 一键部署 PostgreSQL + Node/Colyseus 后端 + Nginx SPA 前端（含 HTTP 与 WebSocket 同源反代）。日常 Dev / Staging / Prod 环境切换、发版回滚、数据库恢复与磁盘清理命令见 [ops-runbook.md](./ops-runbook.md)。
 
 ---
 
