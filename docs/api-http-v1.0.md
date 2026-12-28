@@ -424,6 +424,34 @@ V1.0 的对局推进、房间状态和回合同步不走 HTTP，而走实时协�
 
 ---
 
+## 四之二、健康检查与就绪探针
+
+### 1. 服务存活探针
+
+`GET /api/v1/health`
+
+返回 `200 OK`：
+
+```json
+{
+  "success": true,
+  "data": {
+    "status": "ok"
+  }
+}
+```
+
+### 2. 服务就绪探针（含数据库连接检查）
+
+`GET /api/v1/ready`
+
+服务端执行 `SELECT 1` 检测 PostgreSQL 可用性：
+
+- **正常**：返回 `200 OK` 与 `{ "success": true, "data": { "status": "ready", "database": "ok" } }`；
+- **异常**：返回 `503 Service Unavailable` 与 `error.code = "SERVICE_UNAVAILABLE"`。
+
+---
+
 ## 五、错误码建议
 
 身份与验证码相关接口建议至少支持以下错误码：
@@ -441,6 +469,8 @@ V1.0 的对局推进、房间状态和回合同步不走 HTTP，而走实时协�
 11. `PASSWORD_CONFIRM_MISMATCH`
 12. `INVALID_SECURITY_ANSWER`
 13. `SECURITY_QUESTION_REQUIRED`
+14. `RATE_LIMITED`（HTTP `429`，响应头携带 `Retry-After` 秒数，用于 `/api/v1/auth` 限流保护）
+15. `SERVICE_UNAVAILABLE`（HTTP `503`，`/api/v1/ready` 检测数据库连接不可用时返回）
 
 ---
 

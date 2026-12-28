@@ -193,7 +193,8 @@ function handleDoubleClick() {
 </script>
 
 <template>
-  <button
+  <component
+    :is="interactive ? 'button' : 'div'"
     class="game-card"
     :class="{
       'game-card--interactive': interactive,
@@ -202,8 +203,8 @@ function handleDoubleClick() {
       'game-card--disabled': disabled,
       'game-card--flipping': isFlipping,
     }"
-    :disabled="disabled"
-    type="button"
+    :disabled="interactive ? disabled : undefined"
+    :type="interactive ? 'button' : undefined"
     @click="handleClick"
     @dblclick="handleDoubleClick"
   >
@@ -242,7 +243,7 @@ function handleDoubleClick() {
       </div>
     </template>
     <span v-if="caption" class="game-card__caption">{{ caption }}</span>
-  </button>
+  </component>
 </template>
 
 <style scoped>

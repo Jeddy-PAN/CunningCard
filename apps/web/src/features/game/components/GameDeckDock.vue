@@ -88,6 +88,7 @@ const emit = defineEmits<{
 
 .game-deck-dock__discard-button :deep(.game-card) {
   width: 100%;
+  pointer-events: none;
 }
 
 .game-deck-dock__discard-empty {

@@ -231,10 +231,15 @@ const rebuildFanAngles = [-7, -2.4, 2.4, 7];
 @media (max-width: 767px) {
   .game-hand-row {
     min-height: clamp(70px, 10.6dvh, 92px);
+    padding-top: 6px;
+  }
+
+  .game-hand-row__card-slot--selected {
+    transform: rotate(0deg) translateY(-7px) scale(1.03);
   }
 
   .game-hand-row__cards :deep(.game-card) {
-    width: clamp(60px, 9.8dvh, 84px);
+    width: clamp(56px, 9.2dvh, 78px);
   }
 
   .game-hand-row__rebuild-slot :deep(.game-card) {

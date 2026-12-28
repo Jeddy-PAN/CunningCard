@@ -94,6 +94,8 @@
 
 - **同源 WebSocket 推导**：更新 `apps/web/src/services/realtime.ts` 的 `getRealtimeServerUrl()`，当生产构建显式设置 `VITE_WS_BASE_URL=""` 时在运行时按 `window.location` 自动推导同源 `ws://` / `wss://` 地址，本地开发缺省仍保留 `ws://localhost:2567`。
 - **容器与反代编排**：新增 `.dockerignore`、`infra/docker/Dockerfile.server`（多阶段 Node 24 Alpine 构建、非 root `node` 用户、`prisma migrate deploy` 启动入口与 `/api/v1/ready` 健康检查）、`infra/docker/Dockerfile.web`（Nginx `1.27-alpine` 静态托管）、`infra/docker/nginx.conf`（SPA 回退、Gzip、`/api/` 与 `/matchmake/` 及 WebSocket 代理）、`infra/docker/docker-compose.prod.yml`（`postgres:18-alpine` + `server` + `web`）、`.env.production.example` 与 [deploy-prod.md](../deploy-prod.md)。
+- **全链路实测与加固**：已完成 `docker-compose.prod.yml` 隔离容器构建启动验收（`postgres` / `server` / `web` 全部 `healthy`，`prisma migrate deploy` 正常建表，Nginx HTTP/SPA/WebSocket 与 Phase 9 桌面端 `1280x800` 及移动端 `390x844` 全流程通过），并修复 `Dockerfile.server` 运行态拷贝 Prisma CLI 及 `apps/server` 可配置 `TRUST_PROXY`。
+- **HTTPS 发布套件**：新增 `infra/docker/Caddyfile`、`infra/docker/docker-compose.https.yml`（自动 Let's Encrypt 证书并收敛 `web` 端口）与 `infra/nginx/cunningcard.https.conf.example`（宿主机 Nginx + Certbot 模板）；`nginx.conf` 保持透传上层 `X-Forwarded-Proto`。
 
 ---
 

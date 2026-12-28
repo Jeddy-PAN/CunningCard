@@ -34,6 +34,26 @@ docker compose -f infra/docker/docker-compose.prod.yml --env-file .env.productio
 2. `server` 自动执行 `prisma migrate deploy` 后监听 `:2567`，并通过 `/api/v1/ready` 就绪探针；
 3. `web`（Nginx `1.27-alpine`）在端口 `${WEB_PORT:-8080}` 对外提供服务，同源转发 `/api/`、`/matchmake/` 与 Colyseus WebSocket。
 
+### 纯公网 IP 免域名试玩（无 HTTPS）
+
+1. 云安全组 / 防火墙放行 `WEB_PORT`（如 `8080/tcp` 或改为 `80/tcp`）。
+2. 在 `.env.production` 中设置 `APP_URL=http://<服务器公网IP>:8080`、`CORS_ORIGIN=http://<服务器公网IP>:8080` 与 `COOKIE_SECURE=false`（若使用 `80` 端口则省略 `:8080`）。
+3. 仅启动基础编排 `docker-compose.prod.yml`（不叠加 `docker-compose.https.yml`）。
+
+### 低内存服务器（1G / 2G）防 OOM 构建建议
+
+1. 首次部署建议提前创建 2 GB Swap：
+   ```bash
+   sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile
+   echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
+   ```
+2. 按服务顺序逐个构建，降低并发峰值内存：
+   ```bash
+   docker compose -f infra/docker/docker-compose.prod.yml --env-file .env.production build server
+   docker compose -f infra/docker/docker-compose.prod.yml --env-file .env.production build web
+   docker compose -f infra/docker/docker-compose.prod.yml --env-file .env.production up -d
+   ```
+
 ---
 
 ## 3. HTTPS 反向代理部署模板
@@ -70,6 +90,13 @@ docker compose -f infra/docker/docker-compose.prod.yml --env-file .env.productio
   docker compose -f infra/docker/docker-compose.prod.yml --env-file .env.production exec -T postgres \
     pg_dump -U postgres cunningcard > backup_$(date +%Y%m%d_%H%M%S).sql
   ```
+- **后续版本更新**（保留 PostgreSQL 数据卷）：
+  ```bash
+  git pull origin main
+  docker compose -f infra/docker/docker-compose.prod.yml --env-file .env.production build server web
+  docker compose -f infra/docker/docker-compose.prod.yml --env-file .env.production up -d
+  ```
+  *(若启用了 Caddy HTTPS 叠加编排，最后一条 `up -d` 命令需同时带上 `-f infra/docker/docker-compose.https.yml`。)*
 
 ---
 
